@@ -1,0 +1,381 @@
+/** AUTODIDACT の本体 v1（2026-12-05）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
+ *  - アプリの受け口（doPost）：data＝段階のデータ／pull・push＝記録（テストの結果・合格・復習）
+ *  - 番組（doGet）＝RSS。**開いた段階の音声だけ**を出す
+ *  - 読み上げ（ttsJob・10分おき）：Drive「ポッドキャスト/AUTODIDACT」の 原稿_C001.txt などを Gemini TTS で audio_C001.wav に（作り置き）
+ *  - 開く決まり：第1段階＝START。合格した次の朝 OPEN_HOUR 時に次の段階が開く（その段階のデータができていれば）。補足は置かれた次の朝に開く
+ *  合言葉＝スクリプトプロパティ APP_KEY。読み上げのキー＝GEMINI_API_KEY（sub-brainには書かない） */
+const DATA_FOLDER_ID = '1SAxM-GanaJslFaHEnWkRFNW-8NR319vH';   // ポッドキャスト/AUTODIDACT
+const AUDIO_FOLDER_ID = '1DsULqC-NA7j5RARkCo7ADKsHoMnl9lRw';  // ポッドキャスト/AUTODIDACT/音声
+const TZ = 'Asia/Tokyo';
+const FEED_TITLE = 'AUTODIDACT';
+const START = '2026-12-12T05:00:00+09:00';   // 第1段階が開く時刻
+const OPEN_HOUR = 5;                          // 合格した次の朝、この時刻に次の段階が開く
+const STATE_FILE = 'state.json', SUMMARY_FILE = 'summary.json', PLAN_FILE = 'plan.json';
+const SCRIPT_RE = /^原稿_([A-Z])(\d{3})(?:_補足(\d+))?\.txt$/;
+const STAGE_RE = /^stage_([A-Z])(\d{3})\.json$/;
+
+const VOICE = 'Leda';
+const STYLE = '落ち着いた明るい女性の講師が、大人の独学者に向けて、要点を押さえながら分かりやすく語るトーンで。' +
+  '聞き取りやすいはっきりした発音と、自然でややゆっくりめの速さで読んでください。\n\n';
+const DAILY_TTS_LIMIT = 15;             // 1日に使ってよいTTSの回数（上限はCloudプロジェクト単位でニュース・教養と共有なので控えめに）
+const TTS_COOLDOWN_MS = 30 * 60 * 1000; // 429を受けたら30分待つ
+const BLOCKS_PER_RUN = 3;
+const GAP_SEC = 0.6, PAUSE_SEC = 4;
+const TTS_MODEL = 'gemini-2.5-flash-preview-tts';
+
+// ---------- 入口 ----------
+function setup() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'ttsJob') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('ttsJob').timeBased().everyMinutes(10).create();
+  Logger.log('OK: 10分おきの読み上げを入れました。データ＝' + folder_().getName() + '／音声＝' + audio_().getName());
+}
+function ttsJob() { runJob_(false); }
+function testNow() { runJob_(true); }   // 時間帯・1日の上限を無視して最大 BLOCKS_PER_RUN ブロック
+/** 作り直したい回：引数に 'C001' や 'C001_補足1'（関数の選択から実行するときは下の1行の既定を書き換える） */
+function redo(key) {
+  key = key || '';
+  const p = PropertiesService.getScriptProperties();
+  p.setProperty('ad_done', JSON.stringify(JSON.parse(p.getProperty('ad_done') || '[]').filter(function (x) { return x !== key; })));
+  p.deleteProperty('ad_blk_' + key);
+  const eps = JSON.parse(p.getProperty('episodes') || '[]').filter(function (ep) {
+    if (ep.key !== key) return true;
+    try { DriveApp.getFileById(ep.id).setTrashed(true); } catch (e) {}
+    return false;
+  });
+  p.setProperty('episodes', JSON.stringify(eps));
+  Logger.log('OK: ' + key + ' を作り直し待ちにしました');
+}
+
+function doPost(e) {
+  var req;
+  try { req = JSON.parse(e.postData.contents); } catch (err) { return out_({ ok: false, error: 'bad request' }); }
+  const key = PropertiesService.getScriptProperties().getProperty('APP_KEY');
+  if (!key) return out_({ ok: false, error: 'APP_KEY is not set' });
+  if (req.key !== key) return out_({ ok: false, error: 'key' });
+  try {
+    if (req.action === 'data') return out_(data_(req.state || null));
+    if (req.action === 'pull') return out_({ ok: true, state: readJson_(STATE_FILE) });
+    if (req.action === 'push') return out_(push_(req.state || {}));
+    return out_({ ok: false, error: 'unknown action' });
+  } catch (err) {
+    console.error(err);
+    return out_({ ok: false, error: String(err).slice(0, 200) });
+  }
+}
+
+// 番組（RSS）：開いた段階の音声だけ
+function doGet() {
+  const p = PropertiesService.getScriptProperties();
+  const st = readJson_(STATE_FILE) || {};
+  const opens = openTimes_(st, builtStages_());
+  const now = new Date();
+  const eps = JSON.parse(p.getProperty('episodes') || '[]').filter(function (ep) { return opens[ep.key] && opens[ep.key] <= now; });
+  eps.sort(function (a, b) { return opens[b.key] - opens[a.key]; });
+  const items = eps.map(function (ep) {
+    return '<item><title>' + esc_(ep.t) + '</title>' +
+      '<enclosure url="https://drive.google.com/uc?export=download&amp;id=' + ep.id + '" length="' + ep.bytes + '" type="audio/wav"/>' +
+      '<guid isPermaLink="false">' + ep.id + '</guid><pubDate>' + opens[ep.key].toUTCString() + '</pubDate>' +
+      '<itunes:duration>' + ep.dur + '</itunes:duration></item>';
+  }).join('');
+  const cover = p.getProperty('COVER_ID');
+  const coverUrl = cover ? 'https://drive.google.com/uc?export=download&amp;id=' + cover : '';
+  const xml = '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>' +
+    '<title>' + FEED_TITLE + '</title><description>分かるまで次に進まない独学の段階学習（sub-brain自動生成・Leda）</description>' +
+    '<language>ja</language><link>https://drive.google.com/</link>' +
+    (coverUrl ? '<itunes:image href="' + coverUrl + '"/><image><url>' + coverUrl + '</url><title>' + FEED_TITLE + '</title></image>' : '') +
+    '<itunes:explicit>false</itunes:explicit>' + items + '</channel></rss>';
+  return ContentService.createTextOutput(xml).setMimeType(ContentService.MimeType.RSS);
+}
+
+// ---------- Drive ----------
+function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function folder_() { return DriveApp.getFolderById(DATA_FOLDER_ID); }
+function audio_() { return DriveApp.getFolderById(AUDIO_FOLDER_ID); }
+function newest_(folder, name) {
+  const it = folder.getFilesByName(name);
+  var best = null;
+  while (it.hasNext()) { const f = it.next(); if (!f.isTrashed() && (!best || f.getLastUpdated() > best.getLastUpdated())) best = f; }
+  return best;
+}
+function readJson_(name) {
+  const f = newest_(folder_(), name);
+  return f ? JSON.parse(f.getBlob().getDataAsString('UTF-8')) : null;
+}
+function writeJson_(name, obj) {
+  const f = newest_(folder_(), name), text = JSON.stringify(obj);
+  if (f) f.setContent(text); else folder_().createFile(name, text, 'application/json');
+}
+function share_(f) {
+  try { if (f.getSharingAccess() !== DriveApp.Access.ANYONE_WITH_LINK) f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+  return f.getId();
+}
+
+// できている段階：{ 'C001': {file, first:最初に見つけた時刻} }
+function builtStages_() {
+  const p = PropertiesService.getScriptProperties();
+  const seen = JSON.parse(p.getProperty('ad_built') || '{}');
+  const out = {}, it = folder_().getFiles();
+  var changed = false;
+  while (it.hasNext()) {
+    const f = it.next(), m = STAGE_RE.exec(f.getName());
+    if (!m || f.isTrashed()) continue;
+    const k = m[1] + m[2];
+    if (!out[k] || f.getLastUpdated() > out[k].file.getLastUpdated()) out[k] = { file: f, field: m[1], n: Number(m[2]) };
+    if (!seen[k]) { seen[k] = new Date().toISOString(); changed = true; }
+  }
+  if (changed) p.setProperty('ad_built', JSON.stringify(seen));
+  Object.keys(out).forEach(function (k) { out[k].first = new Date(seen[k]); });
+  return out;
+}
+
+// ---------- 開く時刻 ----------
+function nextMorning_(t) {   // t のあとの、最初の OPEN_HOUR 時（日本時間）
+  const d = new Date(t.getTime() + 9 * 3600000);   // 日本時間の暦で数える
+  var m = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), OPEN_HOUR) - 9 * 3600000;
+  if (m <= t.getTime()) m += 86400000;
+  return new Date(m);
+}
+// { 'C001': Date, 'C001_補足1': Date, … }（開く時刻。まだ開く見込みが無いものは入れない）
+function openTimes_(st, built) {
+  const passed = st.passed || {}, supp = st.supp || {}, opens = {};
+  const keys = Object.keys(built).sort();
+  keys.forEach(function (k) {
+    const b = built[k], prevKey = b.field + ('00' + (b.n - 1)).slice(-3);
+    var t = null;
+    if (b.n === 1) t = new Date(START);
+    else if (passed[prevKey]) t = nextMorning_(new Date(passed[prevKey]));
+    if (t && b.first > t) t = b.first;   // 作り置きが追いつかず、あとからできたときは、できた時刻に開く
+    if (t) opens[k] = t;
+  });
+  // 補足の回：音声の一覧にあるもの（原稿が置かれた次の朝に開く。本編が開いていること）
+  JSON.parse(PropertiesService.getScriptProperties().getProperty('episodes') || '[]').forEach(function (ep) {
+    if (!ep.supp) return;
+    const base = opens[ep.stage];
+    if (!base) return;
+    var t = nextMorning_(new Date(ep.placed || ep.made));
+    if (t < base) t = base;
+    opens[ep.key] = t;
+  });
+  // 補足の原稿が音声より先に置かれたとき用（原稿の置かれた時刻）
+  Object.keys(supp).forEach(function (k) { if (!opens[k] && opens[supp[k].stage]) opens[k] = nextMorning_(new Date(supp[k].placed)); });
+  return opens;
+}
+
+// ---------- アプリへのデータ ----------
+function data_(clientState) {
+  const st = mergeState_(readJson_(STATE_FILE) || {}, clientState || {});
+  const built = builtStages_(), opens = openTimes_(st, built), now = new Date();
+  const p = PropertiesService.getScriptProperties();
+  const eps = JSON.parse(p.getProperty('episodes') || '[]');
+  const plan = readJson_(PLAN_FILE) || { field: '', stages: [] };
+  const stages = [];
+  const openKeys = Object.keys(opens).filter(function (k) { return k.indexOf('_') < 0 && opens[k] <= now; }).sort();
+  const last = openKeys.length ? openKeys[openKeys.length - 1] : null;
+  Object.keys(built).sort().forEach(function (k) {
+    const b = built[k];
+    const isOpen = opens[k] && opens[k] <= now;
+    const isNext = last && b.field === last.charAt(0) && b.n === Number(last.slice(1)) + 1;   // 1つ先までは持たせる（ネット無しでも朝に開けるように）
+    if (!isOpen && !isNext && !(b.n === 1 && !last)) return;
+    const s = JSON.parse(b.file.getBlob().getDataAsString('UTF-8'));
+    s.key = k;
+    s.opensAt = opens[k] ? opens[k].toISOString() : null;
+    if (s.pdf) { const f = newest_(folder_(), s.pdf); s.pdfUrl = f ? 'https://drive.google.com/file/d/' + share_(f) + '/view' : ''; }
+    if (s.img) { const f = newest_(folder_(), s.img); s.imgUrl = f ? 'https://drive.google.com/thumbnail?id=' + share_(f) + '&sz=w960' : ''; }
+    s.audio = eps.filter(function (ep) { return ep.stage === k && opens[ep.key] && opens[ep.key] <= now; })
+      .map(function (ep) { return { key: ep.key, title: ep.t, url: 'https://drive.google.com/uc?export=download&id=' + ep.id, dur: ep.dur }; });
+    stages.push(s);
+  });
+  return { ok: true, field: plan.field, plan: plan.stages, stages: stages, start: START, openHour: OPEN_HOUR, at: now.toISOString() };
+}
+
+// ---------- 記録 ----------
+// state = { attempts: { 'C001': [{t, score, qids, wrong, keys}] }, passed: { 'C001': 時刻 }, review: { qid: {stage, due, iv, t} }, supp: {…}, updated }
+function mergeState_(a, b) {
+  const out = { attempts: {}, passed: {}, review: {}, supp: Object.assign({}, a.supp || {}, b.supp || {}), updated: new Date().toISOString() };
+  [a.attempts || {}, b.attempts || {}].forEach(function (m) {
+    Object.keys(m).forEach(function (k) {
+      const seen = {};
+      (out.attempts[k] || []).forEach(function (x) { seen[x.t] = 1; });
+      out.attempts[k] = (out.attempts[k] || []).concat((m[k] || []).filter(function (x) { return !seen[x.t]; }));
+      out.attempts[k].sort(function (x, y) { return x.t < y.t ? -1 : 1; });
+    });
+  });
+  [a.passed || {}, b.passed || {}].forEach(function (m) {
+    Object.keys(m).forEach(function (k) { if (!out.passed[k] || m[k] < out.passed[k]) out.passed[k] = m[k]; });
+  });
+  [a.review || {}, b.review || {}].forEach(function (m) {
+    Object.keys(m).forEach(function (q) { if (!out.review[q] || (m[q].t || '') > (out.review[q].t || '')) out.review[q] = m[q]; });
+  });
+  return out;
+}
+function push_(incoming) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const merged = mergeState_(readJson_(STATE_FILE) || {}, incoming);
+    writeJson_(STATE_FILE, merged);
+    writeJson_(SUMMARY_FILE, summary_(merged));
+    return { ok: true, state: merged };
+  } finally { lock.releaseLock(); }
+}
+// 金曜の定期実行が読むまとめ（小さく保つ）
+function summary_(st) {
+  const built = builtStages_(), opens = openTimes_(st, built), now = new Date();
+  const passed = Object.keys(st.passed || {}).sort();
+  const openKeys = Object.keys(opens).filter(function (k) { return k.indexOf('_') < 0 && opens[k] <= now; }).sort();
+  const cur = openKeys.filter(function (k) { return !(st.passed || {})[k]; })[0] || (openKeys.length ? openKeys[openKeys.length - 1] : 'C001');
+  const week = now.getTime() - 7 * 86400000;
+  var weekAttempts = 0;
+  Object.keys(st.attempts || {}).forEach(function (k) { (st.attempts[k] || []).forEach(function (a) { if (new Date(a.t).getTime() >= week) weekAttempts++; }); });
+  return { updated: now.toISOString(), current: cur, passed: passed, open: openKeys, built: Object.keys(built).sort(),
+           attempts: { [cur]: (st.attempts || {})[cur] ? st.attempts[cur].slice(-5).map(function (a) { return { t: a.t, score: a.score, wrong: a.wrong, wrong_keys: a.keys }; }) : [] },
+           week_attempts: weekAttempts, review_due: Object.keys(st.review || {}).filter(function (q) { return new Date(st.review[q].due) <= now; }).length };
+}
+
+// ---------- 読み上げ（世界の教養のGASと同じ作り。原稿は段階ごと） ----------
+function runJob_(force) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) return;
+  try {
+    const hm = Number(Utilities.formatDate(new Date(), TZ, 'HHmm'));
+    if (!force && (hm < 700 || hm > 2200)) return;   // 朝ニュース（4:30〜6:00）とぶつけない
+    const p = PropertiesService.getScriptProperties();
+    if (!force && Number(p.getProperty('ad_429_until') || 0) > Date.now()) return;
+    const startMs = Date.now();
+    for (var n = 0; n < BLOCKS_PER_RUN; n++) {
+      if (Date.now() - startMs > 180000) break;
+      var status;
+      try { status = processOneBlock_(p, force); }
+      catch (e) { if (String(e).indexOf('HTTP 429') >= 0) p.setProperty('ad_429_until', String(Date.now() + TTS_COOLDOWN_MS)); throw e; }
+      if (status !== 'ok') break;
+      if (n < BLOCKS_PER_RUN - 1) Utilities.sleep(2000);
+    }
+  } finally { lock.releaseLock(); }
+}
+function scripts_() {   // 原稿の一覧（段階の順・補足はその段階のあと）
+  const out = [], it = folder_().getFiles();
+  while (it.hasNext()) {
+    const f = it.next(), m = SCRIPT_RE.exec(f.getName());
+    if (!m || f.isTrashed()) continue;
+    const stage = m[1] + m[2], key = stage + (m[3] ? '_補足' + m[3] : '');
+    out.push({ key: key, stage: stage, supp: m[3] ? Number(m[3]) : 0, file: f });
+  }
+  out.sort(function (a, b) { return a.key < b.key ? -1 : 1; });
+  return out;
+}
+function processOneBlock_(p, force) {
+  const done = JSON.parse(p.getProperty('ad_done') || '[]');
+  const target = scripts_().filter(function (s) { return done.indexOf(s.key) < 0; })[0];
+  if (!target) return 'wait';
+  const raw = target.file.getBlob().getDataAsString('UTF-8').replace(/^﻿/, '');
+  const nl = raw.indexOf('\n'), first = nl >= 0 ? raw.slice(0, nl) : raw;
+  const title = first.indexOf('タイトル：') === 0 ? first.slice(5).trim() : target.key;
+  const text = first.indexOf('タイトル：') === 0 ? raw.slice(nl + 1) : raw;
+  if (text.length < 200) return 'wait';
+  const segs = splitBlocks_(text), blocks = segs.map(function (s) { return s.t; }), pauses = segs.map(function (s) { return s.pause; });
+  const blkKey = 'ad_blk_' + target.key, blkDone = JSON.parse(p.getProperty(blkKey) || '[]');
+  var bi = -1;
+  for (var j = 0; j < blocks.length; j++) { if (blkDone.indexOf(j) < 0) { bi = j; break; } }
+  if (bi < 0) { assemble_(p, target, title, pauses); return 'ok'; }
+  const today = Utilities.formatDate(new Date(), TZ, 'yyyyMMdd');
+  const used = Number(p.getProperty('ad_tts_' + today) || 0);
+  if (!force && used + 1 > DAILY_TTS_LIMIT) return 'wait';
+  const apiKey = p.getProperty('GEMINI_API_KEY');
+  if (!apiKey) throw new Error('スクリプトプロパティ GEMINI_API_KEY を設定してください');
+  const part = tts_(apiKey, blocks[bi]);
+  p.setProperty('ad_tts_' + today, String(used + 1));
+  p.setProperty('ad_rate', String(part.rate));
+  audio_().createFile(Utilities.newBlob(part.bytes, 'application/octet-stream', 'ad_tmp_' + target.key + '_' + ('0' + bi).slice(-2) + '.pcm'));
+  blkDone.push(bi);
+  p.setProperty(blkKey, JSON.stringify(blkDone));
+  if (blkDone.length >= blocks.length) assemble_(p, target, title, pauses);
+  return 'ok';
+}
+function splitBlocks_(text) {
+  const parts = text.split(/(＜分割＞|＜間＞)/), out = [];
+  for (var i = 0; i < parts.length; i += 2) {
+    var t = parts[i].trim(), sec = parts[i + 1] === '＜間＞' ? PAUSE_SEC : GAP_SEC;
+    if (!t) { if (out.length && sec > out[out.length - 1].pause) out[out.length - 1].pause = sec; continue; }
+    out.push({ t: t, pause: sec });
+  }
+  return out;
+}
+function assemble_(p, target, title, pauses) {
+  const folder = audio_(), nBlocks = pauses.length, rate = Number(p.getProperty('ad_rate') || 24000);
+  const gaps = [];
+  var total = 0;
+  for (var g = 0; g < nBlocks - 1; g++) { gaps.push(Math.floor(rate * pauses[g]) * 2); total += gaps[g]; }
+  const parts = [];
+  for (var b = 0; b < nBlocks; b++) {
+    var it = folder.getFilesByName('ad_tmp_' + target.key + '_' + ('0' + b).slice(-2) + '.pcm');
+    if (!it.hasNext()) return;
+    var f = it.next();
+    parts.push(f);
+    total += f.getSize();
+  }
+  const fileId = uploadWav_(folder, 'audio_' + target.key + '.wav', parts, total, rate, gaps);
+  DriveApp.getFileById(fileId).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  for (var b2 = 0; b2 < nBlocks; b2++) {
+    var it2 = folder.getFilesByName('ad_tmp_' + target.key + '_' + ('0' + b2).slice(-2) + '.pcm');
+    while (it2.hasNext()) it2.next().setTrashed(true);
+  }
+  var eps = JSON.parse(p.getProperty('episodes') || '[]').filter(function (ep) { return ep.key !== target.key; });
+  eps.push({ key: target.key, stage: target.stage, supp: target.supp, t: title, id: fileId, bytes: 44 + total, dur: Math.round(total / (rate * 2)),
+             placed: target.file.getDateCreated().toISOString(), made: new Date().toISOString() });
+  p.setProperty('episodes', JSON.stringify(eps));
+  const done = JSON.parse(p.getProperty('ad_done') || '[]');
+  if (done.indexOf(target.key) < 0) done.push(target.key);
+  p.setProperty('ad_done', JSON.stringify(done));
+  p.deleteProperty('ad_blk_' + target.key);
+}
+function uploadWav_(folder, name, parts, dataLen, rate, gaps) {
+  const CHUNK = 262144 * 16;
+  const init = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable', {
+    method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+    payload: JSON.stringify({ name: name, parents: [folder.getId()], mimeType: 'audio/wav' }), muteHttpExceptions: true });
+  if (init.getResponseCode() !== 200) throw new Error('upload開始 HTTP ' + init.getResponseCode() + ': ' + init.getContentText().slice(0, 200));
+  const session = init.getAllHeaders()['Location'] || init.getAllHeaders()['location'];
+  const totalLen = 44 + dataLen, head = new Array(44);
+  writeWavHeader_(head, dataLen, rate);
+  var carry = head, sent = 0;
+  for (var i = 0; i < parts.length; i++) {
+    carry = carry.concat(parts[i].getBlob().getBytes());
+    if (i < parts.length - 1) { var sil = new Array(gaps[i]); for (var s = 0; s < gaps[i]; s++) sil[s] = 0; carry = carry.concat(sil); }
+    while (carry.length > CHUNK) { putChunk_(session, carry.slice(0, CHUNK), sent, totalLen, false); carry = carry.slice(CHUNK); sent += CHUNK; }
+  }
+  return JSON.parse(putChunk_(session, carry, sent, totalLen, true).getContentText()).id;
+}
+function putChunk_(session, bytes, sent, totalLen, isFinal) {
+  const res = UrlFetchApp.fetch(session, { method: 'put', headers: { 'Content-Range': 'bytes ' + sent + '-' + (sent + bytes.length - 1) + '/' + totalLen },
+    payload: Utilities.newBlob(bytes, 'audio/wav'), muteHttpExceptions: true });
+  const code = res.getResponseCode();
+  if (isFinal ? (code !== 200 && code !== 201) : code !== 308) throw new Error('uploadチャンク HTTP ' + code + ': ' + res.getContentText().slice(0, 200));
+  return res;
+}
+function tts_(apiKey, text) {
+  const body = { contents: [{ parts: [{ text: STYLE + text }] }],
+    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE } } } } };
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + TTS_MODEL + ':generateContent?key=' + apiKey;
+  var lastErr = '';
+  for (var attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) Utilities.sleep(3000 * attempt);
+    const res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true });
+    const code = res.getResponseCode();
+    if (code === 200) {
+      const part = JSON.parse(res.getContentText()).candidates[0].content.parts[0].inlineData;
+      const m = (part.mimeType || '').match(/rate=(\d+)/);
+      return { bytes: Utilities.base64Decode(part.data), rate: m ? Number(m[1]) : 24000 };
+    }
+    lastErr = 'HTTP ' + code + ': ' + res.getContentText().slice(0, 200);
+    if (code === 429 || (code !== 500 && code !== 503)) break;
+  }
+  throw new Error('TTS ' + lastErr);
+}
+function writeWavHeader_(a, dataLen, rate) {
+  const bytes = [].concat([0x52, 0x49, 0x46, 0x46], u32_(36 + dataLen), [0x57, 0x41, 0x56, 0x45], [0x66, 0x6d, 0x74, 0x20], u32_(16), u16_(1), u16_(1),
+    u32_(rate), u32_(rate * 2), u16_(2), u16_(16), [0x64, 0x61, 0x74, 0x61], u32_(dataLen));
+  for (var i = 0; i < 44; i++) a[i] = bytes[i] > 127 ? bytes[i] - 256 : bytes[i];
+}
+function u32_(v) { return [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255]; }
+function u16_(v) { return [v & 255, (v >> 8) & 255]; }
+function esc_(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
