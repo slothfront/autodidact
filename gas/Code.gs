@@ -1,4 +1,4 @@
-/** AUTODIDACT の本体 v8（2026-12-06・読み上げの状態を記録して確かめ窓口に出す／v7 共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
+/** AUTODIDACT の本体 v9（2026-12-06・読み上げは朝ニュースの4:20〜7:00だけ避けて、夜も読む＝夜22:00〜4:20はほかのGASが読まない／v8 読み上げの状態を記録して確かめ窓口に出す／v7 共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
  *  - アプリの受け口（doPost）：data＝段階のデータ／pull・push＝記録（テストの結果・合格・復習）
  *  - 番組（doGet）＝RSS。**開いた段階の音声だけ**を出す
  *  - 読み上げ（ttsJob・10分おき）：Drive「ポッドキャスト/AUTODIDACT」の 原稿_C001.txt などを Gemini TTS で audio_C001.wav に（作り置き）
@@ -64,7 +64,7 @@ function doPost(e) {
 }
 
 // 番組（RSS）：開いた段階の音声だけ
-const VERSION = 'v8';
+const VERSION = 'v9';
 function doGet(e) {
   if (e && e.parameter && e.parameter.info) {   // 確かめ窓口：版・第1段階の時刻・段階ごとの開く時刻だけ（合言葉なし・中身は出さない）
     try {
@@ -266,7 +266,7 @@ function runJob_(force) {
 function runJobBody_(force, lock) {
   try {
     const hm = Number(Utilities.formatDate(new Date(), TZ, 'HHmm'));
-    if (!force && (hm < 700 || hm > 2200)) return;   // 朝ニュース（4:30〜6:00）とぶつけない
+    if (!force && hm >= 420 && hm < 700) return;   // 朝ニュース（4:30〜6:00ごろ）とだけぶつけない。夜22:00〜4:20はほかのGAS（ニュース4:30〜22:00・教養7:00〜22:00）が読まないので空いている（本人「もっと早い時間に始めてもいい」2026-12-06）
     const p = PropertiesService.getScriptProperties();
     if (!force && Number(p.getProperty('ad_429_until') || 0) > Date.now()) return;
     const startMs = Date.now();
