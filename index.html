@@ -100,7 +100,7 @@ audio { width: 100%; margin-top: 6px; }
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
   let S = load(STATE_STORE, { attempts: {}, passed: {}, review: {} });
-  let D = load(DATA_STORE, { field: '', plan: [], stages: [], start: '2026-12-12T05:00:00+09:00', openHour: 5 });
+  let D = load(DATA_STORE, { field: '', plan: [], stages: [], start: '2026-12-06T05:00:00+09:00', openHour: 5 });
   let sync = { busy: false, at: null, err: '' };
   let test = null;   // 受けている途中のテスト { key, qs:[…], i, ans:[…], mode:'test'|'review' }
 

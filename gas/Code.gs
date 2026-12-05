@@ -1,4 +1,4 @@
-/** AUTODIDACT の本体 v4（2026-12-06・金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
+/** AUTODIDACT の本体 v5（2026-12-06・第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
  *  - アプリの受け口（doPost）：data＝段階のデータ／pull・push＝記録（テストの結果・合格・復習）
  *  - 番組（doGet）＝RSS。**開いた段階の音声だけ**を出す
  *  - 読み上げ（ttsJob・10分おき）：Drive「ポッドキャスト/AUTODIDACT」の 原稿_C001.txt などを Gemini TTS で audio_C001.wav に（作り置き）
@@ -8,7 +8,7 @@ const DATA_FOLDER_ID = '1SAxM-GanaJslFaHEnWkRFNW-8NR319vH';   // ポッドキャ
 const AUDIO_FOLDER_ID = '1DsULqC-NA7j5RARkCo7ADKsHoMnl9lRw';  // ポッドキャスト/AUTODIDACT/音声
 const TZ = 'Asia/Tokyo';
 const FEED_TITLE = 'AUTODIDACT';
-const START = '2026-12-12T05:00:00+09:00';   // 第1段階が開く時刻
+const START = '2026-12-06T05:00:00+09:00';   // 第1段階が開く時刻（本人「化学の初回明日配信したい」で12/12→12/6に前倒し）
 const OPEN_HOUR = 5;                          // 合格した次の朝、この時刻に次の段階が開く
 const STATE_FILE = 'state.json', SUMMARY_FILE = 'summary.json', PLAN_FILE = 'plan.json', COVER_FILE = 'cover.jpg';
 const SCRIPT_RE = /^原稿_([A-Z])(\d{3})(?:_補足(\d+))?\.txt$/;
