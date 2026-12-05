@@ -1,4 +1,4 @@
-/** AUTODIDACT の本体 v11（2026-12-06・読み上げの間を25秒空ける＝1分3回の上限対策・1分の上限なら3分だけ休む／v10 429のときにどの上限か（quotaId）を記録／v9 読み上げは朝ニュースの4:20〜7:00だけ避けて、夜も読む＝夜22:00〜4:20はほかのGASが読まない／v8 読み上げの状態を記録して確かめ窓口に出す／v7 共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
+/** AUTODIDACT の本体 v12（2026-12-06・最後の429の中身を消さずに残す（ad_last_429）／v11 読み上げの間を25秒空ける＝1分3回の上限対策・1分の上限なら3分だけ休む／v10 429のときにどの上限か（quotaId）を記録／v9 読み上げは朝ニュースの4:20〜7:00だけ避けて、夜も読む＝夜22:00〜4:20はほかのGASが読まない／v8 読み上げの状態を記録して確かめ窓口に出す／v7 共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
  *  - アプリの受け口（doPost）：data＝段階のデータ／pull・push＝記録（テストの結果・合格・復習）
  *  - 番組（doGet）＝RSS。**開いた段階の音声だけ**を出す
  *  - 読み上げ（ttsJob・10分おき）：Drive「ポッドキャスト/AUTODIDACT」の 原稿_C001.txt などを Gemini TTS で audio_C001.wav に（作り置き）
@@ -64,7 +64,7 @@ function doPost(e) {
 }
 
 // 番組（RSS）：開いた段階の音声だけ
-const VERSION = 'v11';
+const VERSION = 'v12';
 function doGet(e) {
   if (e && e.parameter && e.parameter.info) {   // 確かめ窓口：版・第1段階の時刻・段階ごとの開く時刻だけ（合言葉なし・中身は出さない）
     try {
@@ -72,7 +72,7 @@ function doGet(e) {
       const tts = { triggers: ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); }), key: !!pp.getProperty('GEMINI_API_KEY'),
         used_today: Number(pp.getProperty('ad_tts_' + today) || 0), done: JSON.parse(pp.getProperty('ad_done') || '[]'),
         scripts: scripts_().map(function (s) { return s.key + ':' + JSON.parse(pp.getProperty('ad_blk_' + s.key) || '[]').length + '/' + splitBlocks_(s.file.getBlob().getDataAsString('UTF-8')).length; }),
-        last_run: pp.getProperty('ad_last_run') || '', last_status: pp.getProperty('ad_last_status') || '', last_err: pp.getProperty('ad_last_err') || '', wait_429_until: pp.getProperty('ad_wait_until') || '' };
+        last_run: pp.getProperty('ad_last_run') || '', last_status: pp.getProperty('ad_last_status') || '', last_err: pp.getProperty('ad_last_err') || '', last_429: pp.getProperty('ad_last_429') || '', wait_429_until: pp.getProperty('ad_wait_until') || '' };
       return out_({ ok: true, version: VERSION, start: START, now: d.at, tts: tts, stages: d.stages.map(function (s) { return { key: s.key, opensAt: s.opensAt, audio: (s.audio || []).length }; }) });
     }
     catch (err) { return out_({ ok: false, version: VERSION, start: START, error: String(err).slice(0, 200) }); }
@@ -264,6 +264,7 @@ function runJob_(force) {
   catch (e) {
     const s = String(e), q = s.match(/"quotaId":\s*"([^"]+)"/g), v = s.match(/"quotaValue":\s*"([^"]+)"/g), r = s.match(/"retryDelay":\s*"([^"]+)"/);
     pr.setProperty('ad_last_err', Utilities.formatDate(new Date(), TZ, 'HH:mm ') + s.slice(0, 120) + (q ? ' ｜' + q.join(',') : '') + (v ? ' ｜' + v.join(',') : '') + (r ? ' ｜retry ' + r[1] : ''));
+    if (s.indexOf('HTTP 429') >= 0) pr.setProperty('ad_last_429', Utilities.formatDate(new Date(), TZ, 'MM-dd HH:mm ') + (s.match(/"(quotaId|quotaValue|quotaMetric)":\s*"[^"]+"/g) || [s.slice(0, 160)]).join(' '));
     throw e;
   }
 }
@@ -407,7 +408,7 @@ function tts_(apiKey, text) {
       return { bytes: Utilities.base64Decode(part.data), rate: m ? Number(m[1]) : 24000 };
     }
     const txt = res.getContentText();
-    lastErr = 'HTTP ' + code + ': ' + txt.slice(0, 200) + (code === 429 ? ' ' + (txt.match(/"(quotaId|quotaValue|retryDelay)":\s*"[^"]+"/g) || []).join(' ') : '');
+    lastErr = 'HTTP ' + code + ': ' + txt.slice(0, 200) + (code === 429 ? ' ' + (txt.match(/"(quotaId|quotaValue|quotaMetric|retryDelay)":\s*"[^"]+"/g) || []).join(' ') : '');
     if (code === 429 || (code !== 500 && code !== 503)) break;
   }
   throw new Error('TTS ' + lastErr);
