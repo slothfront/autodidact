@@ -101,7 +101,7 @@ audio { width: 100%; margin-top: 6px; }
 
   let S = load(STATE_STORE, { attempts: {}, passed: {}, review: {} });
   let D = load(DATA_STORE, { field: '', plan: [], stages: [], start: '2026-12-06T05:00:00+09:00', openHour: 5 });
-  let sync = { busy: false, at: null, err: '' };
+  let sync = { busy: false, loading: false, at: null, err: '' };
   let test = null;   // 受けている途中のテスト { key, qs:[…], i, ans:[…], mode:'test'|'review' }
 
   // ---------- 日付（日本時間） ----------
@@ -169,6 +169,7 @@ audio { width: 100%; margin-top: 6px; }
   }
   function refresh() {
     if (!GAS_URL || !getKey()) return Promise.resolve();
+    sync.loading = true; if (!test) render();   // 読み込み中だと分かるように（GASの返事に10秒前後かかる）
     return api('pull').then(r => { if (r.ok && r.state) S = merge(S, r.state); if (r.error === 'key') throw new Error('key'); })
       .then(() => api('data', { state: S })).then(r => {
         if (r.error === 'key') throw new Error('key');
@@ -176,7 +177,7 @@ audio { width: 100%; margin-top: 6px; }
         D = { field: r.field, plan: r.plan || [], stages: r.stages || [], start: r.start, openHour: r.openHour, at: r.at };
         save(DATA_STORE, D); save(STATE_STORE, S); sync.at = new Date(); sync.err = '';
       }).then(push).catch(e => { if (String(e.message) === 'key') { try { localStorage.removeItem(KEY_STORE); } catch (x) {} keyErr = '合言葉が合っていません。'; } else sync.err = 'offline'; })
-      .then(() => { if (!test) render(); prefetch(); });
+      .then(() => { sync.loading = false; if (!test) render(); prefetch(); });
   }
 
   // ---------- 問題を選ぶ ----------
@@ -335,7 +336,7 @@ audio { width: 100%; margin-top: 6px; }
   }
   function syncLine() {
     if (!GAS_URL) return '<div class="sync">見本の表示です（GASのURLが未設定）</div>';
-    return '<div class="sync">' + (sync.busy ? 'Googleに保存しています…' : sync.err ? 'まだ保存していません（' + (sync.err === 'offline' ? '電波が無い。つながったら送ります' : esc(sync.err)) + '）' : sync.at ? 'Googleに保存しました（' + md(sync.at.toISOString()) + ' ' + hm(sync.at.toISOString()) + '）' : '') + '</div>';
+    return '<div class="sync">' + (sync.loading ? 'Googleから読み込んでいます…（10秒ほど）' : sync.busy ? 'Googleに保存しています…' : sync.err ? 'まだ保存していません（' + (sync.err === 'offline' ? '電波が無い。つながったら送ります' : esc(sync.err)) + '）' : sync.at ? 'Googleに保存しました（' + md(sync.at.toISOString()) + ' ' + hm(sync.at.toISOString()) + '）' : '') + '</div>';
   }
 
   // ---------- 採点・記録 ----------

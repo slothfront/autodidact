@@ -1,4 +1,4 @@
-/** AUTODIDACT の本体 v5（2026-12-06・第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
+/** AUTODIDACT の本体 v7（2026-12-06・共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
  *  - アプリの受け口（doPost）：data＝段階のデータ／pull・push＝記録（テストの結果・合格・復習）
  *  - 番組（doGet）＝RSS。**開いた段階の音声だけ**を出す
  *  - 読み上げ（ttsJob・10分おき）：Drive「ポッドキャスト/AUTODIDACT」の 原稿_C001.txt などを Gemini TTS で audio_C001.wav に（作り置き）
@@ -64,7 +64,12 @@ function doPost(e) {
 }
 
 // 番組（RSS）：開いた段階の音声だけ
-function doGet() {
+const VERSION = 'v7';
+function doGet(e) {
+  if (e && e.parameter && e.parameter.info) {   // 確かめ窓口：版・第1段階の時刻・段階ごとの開く時刻だけ（合言葉なし・中身は出さない）
+    try { const d = data_(null); return out_({ ok: true, version: VERSION, start: START, now: d.at, stages: d.stages.map(function (s) { return { key: s.key, opensAt: s.opensAt, audio: (s.audio || []).length }; }) }); }
+    catch (err) { return out_({ ok: false, version: VERSION, start: START, error: String(err).slice(0, 200) }); }
+  }
   const p = PropertiesService.getScriptProperties();
   const st = readJson_(STATE_FILE) || {};
   const opens = openTimes_(st, builtStages_());
@@ -106,9 +111,11 @@ function writeJson_(name, obj) {
   const f = newest_(folder_(), name), text = JSON.stringify(obj);
   if (f) f.setContent(text); else folder_().createFile(name, text, 'application/json');
 }
-function share_(f) {
-  try { if (f.getSharingAccess() !== DriveApp.Access.ANYONE_WITH_LINK) f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
-  return f.getId();
+function share_(f) {   // 共有済みかの確かめは1ファイルごとに遅いので、6時間覚えておく
+  const id = f.getId(), c = CacheService.getScriptCache();
+  if (c.get('sh_' + id)) return id;
+  try { if (f.getSharingAccess() !== DriveApp.Access.ANYONE_WITH_LINK) f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); c.put('sh_' + id, '1', 21600); } catch (e) {}
+  return id;
 }
 
 // できている段階：{ 'C001': {file, first:最初に見つけた時刻} }
