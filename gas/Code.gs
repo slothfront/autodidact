@@ -1,4 +1,4 @@
-/** AUTODIDACT の本体 v3（2026-12-06・番組のカバー＝データのフォルダの cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
+/** AUTODIDACT の本体 v4（2026-12-06・金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
  *  - アプリの受け口（doPost）：data＝段階のデータ／pull・push＝記録（テストの結果・合格・復習）
  *  - 番組（doGet）＝RSS。**開いた段階の音声だけ**を出す
  *  - 読み上げ（ttsJob・10分おき）：Drive「ポッドキャスト/AUTODIDACT」の 原稿_C001.txt などを Gemini TTS で audio_C001.wav に（作り置き）
@@ -229,9 +229,14 @@ function summary_(st) {
   const cur = openKeys.filter(function (k) { return !(st.passed || {})[k]; })[0] || (openKeys.length ? openKeys[openKeys.length - 1] : 'C001');
   const week = now.getTime() - 7 * 86400000;
   var weekAttempts = 0;
-  Object.keys(st.attempts || {}).forEach(function (k) { (st.attempts[k] || []).forEach(function (a) { if (new Date(a.t).getTime() >= week) weekAttempts++; }); });
+  var lastAttempt = '';
+  const attempts = {};   // まだ合格していない段階の、最近5回（金曜の定期実行が「今の段階」を自分で決めるので、1つに絞らない）
+  Object.keys(st.attempts || {}).forEach(function (k) {
+    (st.attempts[k] || []).forEach(function (a) { if (new Date(a.t).getTime() >= week) weekAttempts++; if (a.t > lastAttempt) lastAttempt = a.t; });
+    if (!(st.passed || {})[k]) attempts[k] = st.attempts[k].slice(-5).map(function (a) { return { t: a.t, score: a.score, wrong: a.wrong, wrong_keys: a.keys }; });
+  });
   return { updated: now.toISOString(), current: cur, passed: passed, open: openKeys, built: Object.keys(built).sort(),
-           attempts: { [cur]: (st.attempts || {})[cur] ? st.attempts[cur].slice(-5).map(function (a) { return { t: a.t, score: a.score, wrong: a.wrong, wrong_keys: a.keys }; }) : [] },
+           attempts: attempts, last_attempt: lastAttempt,
            week_attempts: weekAttempts, review_due: Object.keys(st.review || {}).filter(function (q) { return new Date(st.review[q].due) <= now; }).length };
 }
 
