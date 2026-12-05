@@ -1,4 +1,4 @@
-/** AUTODIDACT の本体 v7（2026-12-06・共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
+/** AUTODIDACT の本体 v8（2026-12-06・読み上げの状態を記録して確かめ窓口に出す／v7 共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
  *  - アプリの受け口（doPost）：data＝段階のデータ／pull・push＝記録（テストの結果・合格・復習）
  *  - 番組（doGet）＝RSS。**開いた段階の音声だけ**を出す
  *  - 読み上げ（ttsJob・10分おき）：Drive「ポッドキャスト/AUTODIDACT」の 原稿_C001.txt などを Gemini TTS で audio_C001.wav に（作り置き）
@@ -64,10 +64,17 @@ function doPost(e) {
 }
 
 // 番組（RSS）：開いた段階の音声だけ
-const VERSION = 'v7';
+const VERSION = 'v8';
 function doGet(e) {
   if (e && e.parameter && e.parameter.info) {   // 確かめ窓口：版・第1段階の時刻・段階ごとの開く時刻だけ（合言葉なし・中身は出さない）
-    try { const d = data_(null); return out_({ ok: true, version: VERSION, start: START, now: d.at, stages: d.stages.map(function (s) { return { key: s.key, opensAt: s.opensAt, audio: (s.audio || []).length }; }) }); }
+    try {
+      const d = data_(null), pp = PropertiesService.getScriptProperties(), today = Utilities.formatDate(new Date(), TZ, 'yyyyMMdd');
+      const tts = { triggers: ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); }), key: !!pp.getProperty('GEMINI_API_KEY'),
+        used_today: Number(pp.getProperty('ad_tts_' + today) || 0), done: JSON.parse(pp.getProperty('ad_done') || '[]'),
+        scripts: scripts_().map(function (s) { return s.key + ':' + JSON.parse(pp.getProperty('ad_blk_' + s.key) || '[]').length + '/' + splitBlocks_(s.file.getBlob().getDataAsString('UTF-8')).length; }),
+        last_run: pp.getProperty('ad_last_run') || '', last_status: pp.getProperty('ad_last_status') || '', last_err: pp.getProperty('ad_last_err') || '', wait_429_until: pp.getProperty('ad_429_until') || '' };
+      return out_({ ok: true, version: VERSION, start: START, now: d.at, tts: tts, stages: d.stages.map(function (s) { return { key: s.key, opensAt: s.opensAt, audio: (s.audio || []).length }; }) });
+    }
     catch (err) { return out_({ ok: false, version: VERSION, start: START, error: String(err).slice(0, 200) }); }
   }
   const p = PropertiesService.getScriptProperties();
@@ -251,6 +258,12 @@ function summary_(st) {
 function runJob_(force) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return;
+  const pr = PropertiesService.getScriptProperties();
+  pr.setProperty('ad_last_run', Utilities.formatDate(new Date(), TZ, 'MM-dd HH:mm'));
+  try { runJobBody_(force, lock); pr.setProperty('ad_last_err', ''); }
+  catch (e) { pr.setProperty('ad_last_err', Utilities.formatDate(new Date(), TZ, 'HH:mm ') + String(e).slice(0, 300)); throw e; }
+}
+function runJobBody_(force, lock) {
   try {
     const hm = Number(Utilities.formatDate(new Date(), TZ, 'HHmm'));
     if (!force && (hm < 700 || hm > 2200)) return;   // 朝ニュース（4:30〜6:00）とぶつけない
@@ -262,6 +275,7 @@ function runJob_(force) {
       var status;
       try { status = processOneBlock_(p, force); }
       catch (e) { if (String(e).indexOf('HTTP 429') >= 0) p.setProperty('ad_429_until', String(Date.now() + TTS_COOLDOWN_MS)); throw e; }
+      PropertiesService.getScriptProperties().setProperty('ad_last_status', status);
       if (status !== 'ok') break;
       if (n < BLOCKS_PER_RUN - 1) Utilities.sleep(2000);
     }
