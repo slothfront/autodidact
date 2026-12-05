@@ -235,7 +235,7 @@ audio { width: 100%; margin-top: 6px; }
     if (view === 'review' && test) return renderTest();
     return renderHome();
   }
-  function go(h, replace) { if (replace) history.replaceState(null, '', '#' + h); else location.hash = h; render(); window.scrollTo(0, 0); }
+  function go(h, replace) { if (replace) history.replaceState(null, '', '#' + h); else history.pushState(null, '', '#' + h); render(); window.scrollTo(0, 0); }
 
   function renderKey() {
     app.innerHTML = '<h1>AUTODIDACT</h1><div class="sub">分かるまで次に進まない、独学の段階学習</div>' +
@@ -385,7 +385,7 @@ audio { width: 100%; margin-top: 6px; }
     }
   });
   // 戻る（端末の戻る）：画面は # で持つので、戻ると1つ前の画面。テストの途中は確認する
-  window.addEventListener('hashchange', () => {
+  window.addEventListener('popstate', () => {
     const v = location.hash.replace(/^#/, '').split('/')[0];
     if (test && v !== 'test' && v !== 'review' && v !== 'result') {
       if (test.mode === 'test' && !test.result && !confirm('テストをやめますか？（記録には残りません）')) { history.forward(); return; }
