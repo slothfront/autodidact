@@ -1,4 +1,4 @@
-/** AUTODIDACT の本体 v2（2026-12-05・資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
+/** AUTODIDACT の本体 v3（2026-12-06・番組のカバー＝データのフォルダの cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
  *  - アプリの受け口（doPost）：data＝段階のデータ／pull・push＝記録（テストの結果・合格・復習）
  *  - 番組（doGet）＝RSS。**開いた段階の音声だけ**を出す
  *  - 読み上げ（ttsJob・10分おき）：Drive「ポッドキャスト/AUTODIDACT」の 原稿_C001.txt などを Gemini TTS で audio_C001.wav に（作り置き）
@@ -10,7 +10,7 @@ const TZ = 'Asia/Tokyo';
 const FEED_TITLE = 'AUTODIDACT';
 const START = '2026-12-12T05:00:00+09:00';   // 第1段階が開く時刻
 const OPEN_HOUR = 5;                          // 合格した次の朝、この時刻に次の段階が開く
-const STATE_FILE = 'state.json', SUMMARY_FILE = 'summary.json', PLAN_FILE = 'plan.json';
+const STATE_FILE = 'state.json', SUMMARY_FILE = 'summary.json', PLAN_FILE = 'plan.json', COVER_FILE = 'cover.jpg';
 const SCRIPT_RE = /^原稿_([A-Z])(\d{3})(?:_補足(\d+))?\.txt$/;
 const STAGE_RE = /^stage_([A-Z])(\d{3})\.json$/;
 
@@ -77,7 +77,8 @@ function doGet() {
       '<guid isPermaLink="false">' + ep.id + '</guid><pubDate>' + opens[ep.key].toUTCString() + '</pubDate>' +
       '<itunes:duration>' + ep.dur + '</itunes:duration></item>';
   }).join('');
-  const cover = p.getProperty('COVER_ID');
+  var cover = p.getProperty('COVER_ID');
+  if (!cover) { const cf = newest_(folder_(), COVER_FILE); if (cf) cover = share_(cf); }   // データのフォルダの cover.jpg（アイコンと同じ絵）
   const coverUrl = cover ? 'https://drive.google.com/uc?export=download&amp;id=' + cover : '';
   const xml = '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>' +
     '<title>' + FEED_TITLE + '</title><description>分かるまで次に進まない独学の段階学習（sub-brain自動生成・Leda）</description>' +
