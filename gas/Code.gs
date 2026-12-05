@@ -1,4 +1,4 @@
-/** AUTODIDACT の本体 v1（2026-12-05）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
+/** AUTODIDACT の本体 v2（2026-12-05・資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
  *  - アプリの受け口（doPost）：data＝段階のデータ／pull・push＝記録（テストの結果・合格・復習）
  *  - 番組（doGet）＝RSS。**開いた段階の音声だけ**を出す
  *  - 読み上げ（ttsJob・10分おき）：Drive「ポッドキャスト/AUTODIDACT」の 原稿_C001.txt などを Gemini TTS で audio_C001.wav に（作り置き）
@@ -181,6 +181,8 @@ function data_(clientState) {
     s.opensAt = opens[k] ? opens[k].toISOString() : null;
     if (s.pdf) { const f = newest_(folder_(), s.pdf); s.pdfUrl = f ? 'https://drive.google.com/file/d/' + share_(f) + '/view' : ''; }
     if (s.img) { const f = newest_(folder_(), s.img); s.imgUrl = f ? 'https://drive.google.com/thumbnail?id=' + share_(f) + '&sz=w960' : ''; }
+    s.figUrls = {};   // 資料の中の絵（fig_C001_1.jpg …）。図（svg）は doc_html に中身ごと入っている
+    (s.figs || []).forEach(function (fn) { const f = newest_(folder_(), fn); if (f) s.figUrls[fn] = 'https://drive.google.com/thumbnail?id=' + share_(f) + '&sz=w960'; });
     s.audio = eps.filter(function (ep) { return ep.stage === k && opens[ep.key] && opens[ep.key] <= now; })
       .map(function (ep) { return { key: ep.key, title: ep.t, url: 'https://drive.google.com/uc?export=download&id=' + ep.id, dur: ep.dur }; });
     stages.push(s);
