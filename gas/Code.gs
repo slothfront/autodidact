@@ -1,4 +1,4 @@
-/** AUTODIDACT の本体 v12（2026-12-06・最後の429の中身を消さずに残す（ad_last_429）／v11 読み上げの間を25秒空ける＝1分3回の上限対策・1分の上限なら3分だけ休む／v10 429のときにどの上限か（quotaId）を記録／v9 読み上げは朝ニュースの4:20〜7:00だけ避けて、夜も読む＝夜22:00〜4:20はほかのGASが読まない／v8 読み上げの状態を記録して確かめ窓口に出す／v7 共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
+/** AUTODIDACT の本体 v13（2026-12-06・読み上げを gemini-3.8-flash-tts へ（2.5のプレビューは12/18に終わる・無料枠の1日10回はモデルごと）＝返ってくるWAVの頭を外してつなぐ・指示文は付けない（3.8は指示文まで読む）・＜間＞の間の長い段落は MAX_CHARS 字までにまとめる・1回にかかった秒を記録／v12 最後の429の中身を消さずに残す（ad_last_429）／v11 読み上げの間を25秒空ける＝1分3回の上限対策・1分の上限なら3分だけ休む／v10 429のときにどの上限か（quotaId）を記録／v9 読み上げは朝ニュースの4:20〜7:00だけ避けて、夜も読む＝夜22:00〜4:20はほかのGASが読まない／v8 読み上げの状態を記録して確かめ窓口に出す／v7 共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
  *  - アプリの受け口（doPost）：data＝段階のデータ／pull・push＝記録（テストの結果・合格・復習）
  *  - 番組（doGet）＝RSS。**開いた段階の音声だけ**を出す
  *  - 読み上げ（ttsJob・10分おき）：Drive「ポッドキャスト/AUTODIDACT」の 原稿_C001.txt などを Gemini TTS で audio_C001.wav に（作り置き）
@@ -15,13 +15,16 @@ const SCRIPT_RE = /^原稿_([A-Z])(\d{3})(?:_補足(\d+))?\.txt$/;
 const STAGE_RE = /^stage_([A-Z])(\d{3})\.json$/;
 
 const VOICE = 'Leda';
-const STYLE = '落ち着いた明るい女性の講師が、大人の独学者に向けて、要点を押さえながら分かりやすく語るトーンで。' +
+// 3.8は指示文まで声にするので付けない（sub-brainの gemini.py で2026-11-16に確認）。2.5に戻すときだけ STYLE を使う
+const STYLE_25 = '落ち着いた明るい女性の講師が、大人の独学者に向けて、要点を押さえながら分かりやすく語るトーンで。' +
   '聞き取りやすいはっきりした発音と、自然でややゆっくりめの速さで読んでください。\n\n';
 const DAILY_TTS_LIMIT = 15;             // 1日に使ってよいTTSの回数（上限はCloudプロジェクト単位でニュース・教養と共有なので控えめに）
 const TTS_COOLDOWN_MS = 30 * 60 * 1000; // 429を受けたら30分待つ
 const BLOCKS_PER_RUN = 3;
 const GAP_SEC = 0.6, PAUSE_SEC = 4;
-const TTS_MODEL = 'gemini-2.5-flash-preview-tts';
+const TTS_MODEL = 'gemini-3.8-flash-tts';   // スクリプトプロパティ ad_tts_model があればそちら（戻す＝gemini-2.5-flash-preview-tts。12/18まで）
+const MAX_CHARS = 1500;                      // 1回に読ませる字数の上限（＜間＞の区切りの中を段落でまとめる。約4〜5分）。時間切れが出たら半分にする（ad_max_chars）
+const VERSION_TAG = 'v13';
 
 // ---------- 入口 ----------
 function setup() {
@@ -64,7 +67,7 @@ function doPost(e) {
 }
 
 // 番組（RSS）：開いた段階の音声だけ
-const VERSION = 'v12';
+const VERSION = 'v13';
 function doGet(e) {
   if (e && e.parameter && e.parameter.info) {   // 確かめ窓口：版・第1段階の時刻・段階ごとの開く時刻だけ（合言葉なし・中身は出さない）
     try {
@@ -72,7 +75,7 @@ function doGet(e) {
       const tts = { triggers: ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); }), key: !!pp.getProperty('GEMINI_API_KEY'),
         used_today: Number(pp.getProperty('ad_tts_' + today) || 0), done: JSON.parse(pp.getProperty('ad_done') || '[]'),
         scripts: scripts_().map(function (s) { return s.key + ':' + JSON.parse(pp.getProperty('ad_blk_' + s.key) || '[]').length + '/' + splitBlocks_(s.file.getBlob().getDataAsString('UTF-8')).length; }),
-        last_run: pp.getProperty('ad_last_run') || '', last_status: pp.getProperty('ad_last_status') || '', last_err: pp.getProperty('ad_last_err') || '', last_429: pp.getProperty('ad_last_429') || '', wait_429_until: pp.getProperty('ad_wait_until') || '' };
+        last_run: pp.getProperty('ad_last_run') || '', last_status: pp.getProperty('ad_last_status') || '', last_err: pp.getProperty('ad_last_err') || '', last_429: pp.getProperty('ad_last_429') || '', wait_429_until: pp.getProperty('ad_wait_until') || '', model: model_(), max_chars: maxChars_(), last_ms: pp.getProperty('ad_last_ms') || '' };
       return out_({ ok: true, version: VERSION, start: START, now: d.at, tts: tts, stages: d.stages.map(function (s) { return { key: s.key, opensAt: s.opensAt, audio: (s.audio || []).length }; }) });
     }
     catch (err) { return out_({ ok: false, version: VERSION, start: START, error: String(err).slice(0, 200) }); }
@@ -273,6 +276,7 @@ function runJobBody_(force, lock) {
     const hm = Number(Utilities.formatDate(new Date(), TZ, 'HHmm'));
     if (!force && hm >= 420 && hm < 700) return;   // 朝ニュース（4:30〜6:00ごろ）とだけぶつけない。夜22:00〜4:20はほかのGAS（ニュース4:30〜22:00・教養7:00〜22:00）が読まないので空いている（本人「もっと早い時間に始めてもいい」2026-12-06）
     const p = PropertiesService.getScriptProperties();
+    if (p.getProperty('ad_ver') !== VERSION_TAG) { p.deleteProperty('ad_wait_until'); p.setProperty('ad_ver', VERSION_TAG); }   // 版を変えたら前のモデルの待ちを持ち越さない（無料枠はモデルごと）
     if (!force && Number(p.getProperty('ad_wait_until') || 0) > Date.now()) return;
     const startMs = Date.now();
     for (var n = 0; n < BLOCKS_PER_RUN; n++) {
@@ -284,6 +288,8 @@ function runJobBody_(force, lock) {
         if (s.indexOf('HTTP 429') >= 0) {   // 1日の上限（PerDay）なら長く、1分の上限なら3分だけ休む
           const perDay = /PerDay/i.test(s);
           p.setProperty('ad_wait_until', String(Date.now() + (perDay ? TTS_COOLDOWN_MS * 2 : 3 * 60 * 1000)));
+        } else if (/timeout|timed out|時間/i.test(s) && maxChars_() > 400) {   // 長すぎて時間切れなら、次から半分の長さで読む
+          p.setProperty('ad_max_chars', String(Math.floor(maxChars_() / 2)));
         }
         throw e;
       }
@@ -337,10 +343,27 @@ function splitBlocks_(text) {
   for (var i = 0; i < parts.length; i += 2) {
     var t = parts[i].trim(), sec = parts[i + 1] === '＜間＞' ? PAUSE_SEC : GAP_SEC;
     if (!t) { if (out.length && sec > out[out.length - 1].pause) out[out.length - 1].pause = sec; continue; }
-    out.push({ t: t, pause: sec });
+    var pieces = packParas_(t, maxChars_());
+    for (var k = 0; k < pieces.length; k++) out.push({ t: pieces[k], pause: k < pieces.length - 1 ? GAP_SEC : sec });
   }
   return out;
 }
+function packParas_(t, limit) {   // 段落（空行）で切り、limit字までをひとまとめに（1段落が長すぎるときは文で切る）
+  const paras = t.split(/\n\s*\n/), out = [];
+  var cur = '';
+  function push_(x) { if (cur && cur.length + x.length > limit) { out.push(cur); cur = ''; } cur = cur ? cur + '\n\n' + x : x; }
+  for (var i = 0; i < paras.length; i++) {
+    var q = paras[i].trim();
+    if (!q) continue;
+    if (q.length <= limit) { push_(q); continue; }
+    var sents = q.split(/(?<=[。！？])/);
+    for (var j = 0; j < sents.length; j++) if (sents[j].trim()) push_(sents[j].trim());
+  }
+  if (cur) out.push(cur);
+  return out.length ? out : [t];
+}
+function model_() { return PropertiesService.getScriptProperties().getProperty('ad_tts_model') || TTS_MODEL; }
+function maxChars_() { return Number(PropertiesService.getScriptProperties().getProperty('ad_max_chars') || MAX_CHARS); }
 function assemble_(p, target, title, pauses) {
   const folder = audio_(), nBlocks = pauses.length, rate = Number(p.getProperty('ad_rate') || 24000);
   const gaps = [];
@@ -394,9 +417,10 @@ function putChunk_(session, bytes, sent, totalLen, isFinal) {
   return res;
 }
 function tts_(apiKey, text) {
-  const body = { contents: [{ parts: [{ text: STYLE + text }] }],
+  const model = model_(), t0 = Date.now();
+  const body = { contents: [{ parts: [{ text: (/^gemini-2\.5/.test(model) ? STYLE_25 : '') + text }] }],
     generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE } } } } };
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + TTS_MODEL + ':generateContent?key=' + apiKey;
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + apiKey;
   var lastErr = '';
   for (var attempt = 0; attempt < 4; attempt++) {
     if (attempt > 0) Utilities.sleep(3000 * attempt);
@@ -405,13 +429,30 @@ function tts_(apiKey, text) {
     if (code === 200) {
       const part = JSON.parse(res.getContentText()).candidates[0].content.parts[0].inlineData;
       const m = (part.mimeType || '').match(/rate=(\d+)/);
-      return { bytes: Utilities.base64Decode(part.data), rate: m ? Number(m[1]) : 24000 };
+      PropertiesService.getScriptProperties().setProperty('ad_last_ms', String(Date.now() - t0) + 'ms/' + text.length + '字');
+      return pcmOf_(Utilities.base64Decode(part.data), m ? Number(m[1]) : 24000);
     }
     const txt = res.getContentText();
     lastErr = 'HTTP ' + code + ': ' + txt.slice(0, 200) + (code === 429 ? ' ' + (txt.match(/"(quotaId|quotaValue|quotaMetric|retryDelay)":\s*"[^"]+"/g) || []).join(' ') : '');
     if (code === 429 || (code !== 500 && code !== 503)) break;
   }
   throw new Error('TTS ' + lastErr);
+}
+function pcmOf_(b, rate) {   // 3.8はWAV（RIFFの頭つき）で返す。頭を外して中のPCMだけにする（2.5は生のPCM）
+  if (!(b.length > 44 && b[0] === 82 && b[1] === 73 && b[2] === 70 && b[3] === 70)) return { bytes: b, rate: rate };
+  var off = 12, r = rate;
+  while (off + 8 <= b.length) {
+    var id = String.fromCharCode(b[off], b[off + 1], b[off + 2], b[off + 3]);
+    var size = ((b[off + 4] & 255) | ((b[off + 5] & 255) << 8) | ((b[off + 6] & 255) << 16) | ((b[off + 7] & 255) << 24)) >>> 0;
+    if (id === 'fmt ') {
+      r = ((b[off + 12] & 255) | ((b[off + 13] & 255) << 8) | ((b[off + 14] & 255) << 16) | ((b[off + 15] & 255) << 24)) >>> 0;
+      var ch = (b[off + 10] & 255), bits = (b[off + 22] & 255);
+      if (ch !== 1 || bits !== 16) throw new Error('TTS 想定外のWAV（' + ch + 'ch・' + bits + 'bit）');
+    }
+    if (id === 'data') { var end = Math.min(b.length, off + 8 + size); return { bytes: b.slice(off + 8, end - ((end - off - 8) % 2)), rate: r }; }
+    off += 8 + size + (size % 2);
+  }
+  throw new Error('TTS WAVの中にdataが見つかりません');
 }
 function writeWavHeader_(a, dataLen, rate) {
   const bytes = [].concat([0x52, 0x49, 0x46, 0x46], u32_(36 + dataLen), [0x57, 0x41, 0x56, 0x45], [0x66, 0x6d, 0x74, 0x20], u32_(16), u16_(1), u16_(1),
