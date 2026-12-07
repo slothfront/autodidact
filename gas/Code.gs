@@ -1,4 +1,4 @@
-/** AUTODIDACT の本体 v21（2026-12-07・v20（できしだい開く）を取り消して v19 に戻した＝本人「翌朝3時のままで大丈夫」）／v19（2026-12-07・物理の第1段階を12/10 21:00→今（12/7 12:35）に＝音声ができていたので本人「できてるなら今」）／v18（2026-12-07・次の段階が開く朝の時刻を5時→3時に）／v17（2026-12-07・延ばす先を化学・物理とも次の朝5時に）／v16（2026-12-07・開く時刻に音声ができていなければ1日ずつ延ばす＝ad_delay・確かめ窓口に delay）／v15（2026-12-07・物理を足した＝科目ごとに第1段階の開く時刻（STARTS・物理は12/10 21:00）と計画（plan_P.json）・アプリへは plans と starts も渡す・金曜のまとめに科目ごとの current_by／last_attempt_by／week_attempts_by・読み上げは開く時刻が早い段階から＝化学と物理で1日の回数を分け合う）／v14（2026-12-07・チャットのテストの結果（Drive の chat_C002_YYYYMMDD_HHMM.json）を記録に取り込む＝第2段階からはClaudeが説明させて採点し、合格で次の朝に次の段階が開く。10分おきの読み上げのついでに取り込んでまとめも書き直す）／v13（2026-12-06・読み上げを gemini-3.8-flash-tts へ（2.5のプレビューは12/18に終わる・無料枠の1日10回はモデルごと）＝返ってくるWAVの頭を外してつなぐ・指示文は付けない（3.8は指示文まで読む）・＜間＞の間の長い段落は MAX_CHARS 字までにまとめる・1回にかかった秒を記録／v12 最後の429の中身を消さずに残す（ad_last_429）／v11 読み上げの間を25秒空ける＝1分3回の上限対策・1分の上限なら3分だけ休む／v10 429のときにどの上限か（quotaId）を記録／v9 読み上げは朝ニュースの4:20〜7:00だけ避けて、夜も読む＝夜22:00〜4:20はほかのGASが読まない／v8 読み上げの状態を記録して確かめ窓口に出す／v7 共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
+/** AUTODIDACT の本体 v22（2026-12-07・段階が開いたらタスクカレンダーにテストのタスクを足し、合格で✅＝taskSync_・マニフェストに calendar）／v21（2026-12-07・v20（できしだい開く）を取り消して v19 に戻した＝本人「翌朝3時のままで大丈夫」）／v19（2026-12-07・物理の第1段階を12/10 21:00→今（12/7 12:35）に＝音声ができていたので本人「できてるなら今」）／v18（2026-12-07・次の段階が開く朝の時刻を5時→3時に）／v17（2026-12-07・延ばす先を化学・物理とも次の朝5時に）／v16（2026-12-07・開く時刻に音声ができていなければ1日ずつ延ばす＝ad_delay・確かめ窓口に delay）／v15（2026-12-07・物理を足した＝科目ごとに第1段階の開く時刻（STARTS・物理は12/10 21:00）と計画（plan_P.json）・アプリへは plans と starts も渡す・金曜のまとめに科目ごとの current_by／last_attempt_by／week_attempts_by・読み上げは開く時刻が早い段階から＝化学と物理で1日の回数を分け合う）／v14（2026-12-07・チャットのテストの結果（Drive の chat_C002_YYYYMMDD_HHMM.json）を記録に取り込む＝第2段階からはClaudeが説明させて採点し、合格で次の朝に次の段階が開く。10分おきの読み上げのついでに取り込んでまとめも書き直す）／v13（2026-12-06・読み上げを gemini-3.8-flash-tts へ（2.5のプレビューは12/18に終わる・無料枠の1日10回はモデルごと）＝返ってくるWAVの頭を外してつなぐ・指示文は付けない（3.8は指示文まで読む）・＜間＞の間の長い段落は MAX_CHARS 字までにまとめる・1回にかかった秒を記録／v12 最後の429の中身を消さずに残す（ad_last_429）／v11 読み上げの間を25秒空ける＝1分3回の上限対策・1分の上限なら3分だけ休む／v10 429のときにどの上限か（quotaId）を記録／v9 読み上げは朝ニュースの4:20〜7:00だけ避けて、夜も読む＝夜22:00〜4:20はほかのGASが読まない／v8 読み上げの状態を記録して確かめ窓口に出す／v7 共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
  *  - アプリの受け口（doPost）：data＝段階のデータ／pull・push＝記録（テストの結果・合格・復習）
  *  - 番組（doGet）＝RSS。**開いた段階の音声だけ**を出す
  *  - 読み上げ（ttsJob・10分おき）：Drive「ポッドキャスト/AUTODIDACT」の 原稿_C001.txt などを Gemini TTS で audio_C001.wav に（作り置き）
@@ -28,7 +28,7 @@ const BLOCKS_PER_RUN = 3;
 const GAP_SEC = 0.6, PAUSE_SEC = 4;
 const TTS_MODEL = 'gemini-3.8-flash-tts';   // スクリプトプロパティ ad_tts_model があればそちら（戻す＝gemini-2.5-flash-preview-tts。12/18まで）
 const MAX_CHARS = 1500;                      // 1回に読ませる字数の上限（＜間＞の区切りの中を段落でまとめる。約4〜5分）。時間切れが出たら半分にする（ad_max_chars）
-const VERSION_TAG = 'v21';
+const VERSION_TAG = 'v22';
 
 // ---------- 入口 ----------
 function setup() {
@@ -36,7 +36,7 @@ function setup() {
   ScriptApp.newTrigger('ttsJob').timeBased().everyMinutes(10).create();
   Logger.log('OK: 10分おきの読み上げを入れました。データ＝' + folder_().getName() + '／音声＝' + audio_().getName());
 }
-function ttsJob() { try { syncChat_(); } catch (e) { console.error(e); } runJob_(false); }
+function ttsJob() { try { syncChat_(); } catch (e) { console.error(e); } try { taskSync_(); } catch (e) { console.error(e); } runJob_(false); }
 function testNow() { runJob_(true); }   // 時間帯・1日の上限を無視して最大 BLOCKS_PER_RUN ブロック
 /** 作り直したい回：引数に 'C001' や 'C001_補足1'（関数の選択から実行するときは下の1行の既定を書き換える） */
 function redo(key) {
@@ -71,12 +71,12 @@ function doPost(e) {
 }
 
 // 番組（RSS）：開いた段階の音声だけ
-const VERSION = 'v21';
+const VERSION = 'v22';
 function doGet(e) {
   if (e && e.parameter && e.parameter.info) {   // 確かめ窓口：版・第1段階の時刻・段階ごとの開く時刻だけ（合言葉なし・中身は出さない）
     try {
       const d = data_(null), pp = PropertiesService.getScriptProperties(), today = Utilities.formatDate(new Date(), TZ, 'yyyyMMdd');
-      const tts = { delay: JSON.parse(pp.getProperty('ad_delay') || '{}'), triggers: ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); }), key: !!pp.getProperty('GEMINI_API_KEY'),
+      const tts = { delay: JSON.parse(pp.getProperty('ad_delay') || '{}'), tasks: JSON.parse(pp.getProperty('ad_tasks') || '{}'), task_err: pp.getProperty('ad_task_err') || '', triggers: ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); }), key: !!pp.getProperty('GEMINI_API_KEY'),
         used_today: Number(pp.getProperty('ad_tts_' + today) || 0), done: JSON.parse(pp.getProperty('ad_done') || '[]'),
         scripts: scripts_().map(function (s) { return s.key + ':' + JSON.parse(pp.getProperty('ad_blk_' + s.key) || '[]').length + '/' + splitBlocks_(s.file.getBlob().getDataAsString('UTF-8')).length; }),
         last_run: pp.getProperty('ad_last_run') || '', last_status: pp.getProperty('ad_last_status') || '', last_err: pp.getProperty('ad_last_err') || '', last_429: pp.getProperty('ad_last_429') || '', wait_429_until: pp.getProperty('ad_wait_until') || '', model: model_(), max_chars: maxChars_(), last_ms: pp.getProperty('ad_last_ms') || '' };
@@ -148,6 +148,61 @@ function builtStages_() {
   if (changed) p.setProperty('ad_built', JSON.stringify(seen));
   Object.keys(out).forEach(function (k) { out[k].first = new Date(seen[k]); });
   return out;
+}
+
+// ---------- タスクの自動追加・完了（v22・本人「自動でタスク追加と完了して欲しい」→「AUTODIDACTだけ」2026-12-07） ----------
+// 段階が開いたら、タスクカレンダー（sa2.ultra）に「T〇〇〇 AUTODIDACT 物理 第1段階のテスト(〆M/D)」を開いた日の終日で足す（〆＝開いた日の2日後）。
+// 合格したら「✅ 」を頭に付け、合格した日へ移し、グラファイト（8）に（常駐シート§6の完了の残し方）。T番号はカレンダーの最大＋1。
+// カレンダーの権限（マニフェストの calendar）が無いあいだは何もしない（ad_task_err に理由）
+const TASK_CAL = 'sa2.ultra@gmail.com';
+const FIELD_NAMES = { C: '化学', P: '物理' };
+function taskSync_() {
+  const p = PropertiesService.getScriptProperties();
+  var cal;
+  try { cal = CalendarApp.getCalendarById(TASK_CAL); if (!cal) throw new Error('タスクカレンダーが見つからない'); }
+  catch (e) { p.setProperty('ad_task_err', Utilities.formatDate(new Date(), TZ, 'MM-dd HH:mm ') + String(e).slice(0, 120)); return; }
+  const st = state_(), opens = openTimes_(st, builtStages_()), now = new Date(), passed = st.passed || {};
+  const tasks = JSON.parse(p.getProperty('ad_tasks') || '{}');
+  var changed = false;
+  const ymdOf = function (d) { return Utilities.formatDate(d, TZ, 'yyyy-MM-dd'); };
+  const dayOf = function (d) { const a = ymdOf(d).split('-'); return new Date(Number(a[0]), Number(a[1]) - 1, Number(a[2])); };
+  Object.keys(opens).sort().forEach(function (k) {
+    if (k.indexOf('_') >= 0 || opens[k] > now) return;
+    const t = tasks[k];
+    if (passed[k]) {   // 合格 → ✅
+      if (!t || t.done) return;
+      const ev = cal.getEventById(t.id);
+      if (ev) {
+        if (ev.getTitle().indexOf('✅') !== 0) ev.setTitle('✅ ' + ev.getTitle());
+        ev.setAllDayDate(dayOf(new Date(passed[k])));
+        ev.setColor(CalendarApp.EventColor.GRAY);
+      }
+      t.done = true; changed = true;
+      return;
+    }
+    if (t) return;
+    const n = Number(k.slice(1, 4)), name = FIELD_NAMES[k.charAt(0)] || k.charAt(0);
+    const phrase = 'AUTODIDACT ' + name + ' 第' + n + '段階のテスト';
+    const open = opens[k];
+    const found = cal.getEvents(new Date(open.getTime() - 7 * 86400000), new Date(now.getTime() + 60 * 86400000), { search: '第' + n + '段階のテスト' })
+      .filter(function (ev) { return ev.getTitle().indexOf(phrase) >= 0; })[0];
+    if (found) { tasks[k] = { id: found.getId(), title: found.getTitle(), done: found.getTitle().indexOf('✅') === 0 }; changed = true; return; }
+    const due = new Date(open.getTime() + 2 * 86400000);
+    const title = 'T' + nextTaskNo_(cal) + ' ' + phrase + '(〆' + Utilities.formatDate(due, TZ, 'M/d') + ')';
+    const ev = cal.createAllDayEvent(title, dayOf(open));
+    try { ev.removeAllReminders(); } catch (e) {}
+    tasks[k] = { id: ev.getId(), title: title, done: false }; changed = true;
+  });
+  if (changed) p.setProperty('ad_tasks', JSON.stringify(tasks));
+  p.setProperty('ad_task_err', '');
+}
+function nextTaskNo_(cal) {   // タスクカレンダーの全期間（2025〜2028年）で T〇〇〇 の最大＋1
+  var max = 0;
+  cal.getEvents(new Date(2025, 0, 1), new Date(2029, 0, 1)).forEach(function (ev) {
+    const m = /(?:^|\s|✅\s?|✖\s?)T(\d{3,})\b/.exec(ev.getTitle());
+    if (m && Number(m[1]) > max) max = Number(m[1]);
+  });
+  return ('00' + (max + 1)).slice(-3);
 }
 
 // ---------- 開く時刻 ----------
