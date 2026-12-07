@@ -113,7 +113,7 @@ audio { width: 100%; margin-top: 6px; }
   const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
   let S = load(STATE_STORE, { attempts: {}, passed: {}, review: {} });
-  let D = load(DATA_STORE, { field: '', plan: [], stages: [], start: '2026-12-06T05:00:00+09:00', openHour: 5 });
+  let D = load(DATA_STORE, { field: '', plan: [], stages: [], start: '2026-12-06T05:00:00+09:00', openHour: 3 });
   let F = load(SUB_STORE, 'C');
   let sync = { busy: false, loading: false, at: null, err: '' };
   let test = null;   // 受けている途中のテスト { key, qs:[…], i, ans:[…], mode:'test'|'review' }
@@ -125,7 +125,7 @@ audio { width: 100%; margin-top: 6px; }
   const hm = iso => { const d = jst(new Date(iso)); return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
   function nextMorning(t) {
     const d = jst(t);
-    let m = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), D.openHour || 5) - 9 * 3600000;
+    let m = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), D.openHour || 3) - 9 * 3600000;
     if (m <= t.getTime()) m += 86400000;
     return new Date(m);
   }
@@ -323,7 +323,7 @@ audio { width: 100%; margin-top: 6px; }
       '<div class="note">要点ごとに、自分の言葉で説明します（計算の段階は答えと考え方も）。資料を閉じてから、Claudeでsub-brainを開き、こう話しかけてください。</div>' +
       '<div class="phrase">' + esc(chatPhrase(s)) + '</div>' +
       '<div class="row"><button class="btn go" data-act="copy" data-t="' + esc(chatPhrase(s)) + '">この言い方をコピー</button></div>' +
-      '<div class="note">合格すると、次の朝5時に次の段階が開きます。記録は10分ほどでここに届きます（上から下へ引っぱると読み込み直します）。</div>';
+      '<div class="note">合格すると、次の朝' + (D.openHour || 3) + '時に次の段階が開きます。記録は10分ほどでここに届きます（上から下へ引っぱると読み込み直します）。</div>';
     h += '<div class="row"><button class="btn" data-act="practice" data-k="' + s.key + '">練習問題（10問・記録に残らない）</button></div>';
     return h;
   }
@@ -370,7 +370,7 @@ audio { width: 100%; margin-top: 6px; }
     const r = test.result, s = stage(test.key), ok = r.score >= PASS;
     let h = '<div class="card"><div class="note">第' + s.n + '段階 ' + esc(s.title) + '</div><div class="score' + (ok ? ' pass' : '') + '">' + r.score + '<small> / ' + test.qs.length + '</small></div>' +
       '<div class="ttl">' + (ok ? '合格です' : 'まだ合格ではありません') + '</div><div class="note">' +
-      (ok ? (stage(nextKey(test.key)) ? '次の段階は ' + md(nextMorning(new Date(r.t)).toISOString()) + ' の朝5時に開きます。' : '次の段階は金曜の夜に作り足します。届いた次の朝に開きます。')
+      (ok ? (stage(nextKey(test.key)) ? '次の段階は ' + md(nextMorning(new Date(r.t)).toISOString()) + ' の朝' + (D.openHour || 3) + '時に開きます。' : '次の段階は金曜の夜に作り足します。届いた次の朝に開きます。')
           : PASS + '問以上で合格です。間違えたところを資料で確かめて、明日、別の10問で受け直してください。金曜の夜までに合格していなければ、間違え方に合わせた補足の回を作ります。') + '</div>' +
       '<div class="row"><button class="btn go" data-act="home">一覧へ戻る</button>' + (ok ? '' : '<button class="btn" data-go="doc/' + s.key + '">資料を読む</button>') + '</div></div>';
     h += '<div class="card">' + test.qs.map((q, i) => {
