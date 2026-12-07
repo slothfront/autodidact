@@ -5,7 +5,7 @@
  * - 絵（Drive の縮小版）は一度見たものを取っておく（多くて 80 枚・古いものから捨てる）。
  *   アプリが開いている段階の絵を先に知らせてくるので、つながっているうちに取っておける
  * - GAS への送受信（POST）・音声はさわらない（記録はアプリが端末に持ち、つながったら送る） */
-const VER = 'ad-v10';
+const VER = 'ad-v11';
 const SHELL = 'shell-' + VER, FONTS = 'fonts-v1', IMGS = 'imgs-v1';
 const SHELL_FILES = ['./', './index.html', './config.js', './manifest.webmanifest',
   './icons/icon-192-v2.png', './icons/apple-touch-icon-v2.png', './icons/favicon-32-v2.png'];

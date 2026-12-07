@@ -133,16 +133,18 @@ audio { width: 100%; margin-top: 6px; }
   const prevKey = k => k.charAt(0) + String(Number(k.slice(1)) - 1).padStart(3, '0');
   const nextKey = k => k.charAt(0) + String(Number(k.slice(1)) + 1).padStart(3, '0');
 
-  // 開く時刻（GASと同じ決まり）：第1段階＝START・合格した次の朝に次・データが無ければまだ開かない
+  // 開く時刻（GASと同じ決まり）：第1段階＝START・合格したらすぐ次（音声ができていなければ、できしだい）・データが無ければまだ開かない
   function opensAt(k) {
     const s = stage(k);
     if (!s) return null;
     if (Number(k.slice(1)) === 1) return new Date((D.starts && D.starts[k.charAt(0)]) || D.start);
     const p = S.passed[prevKey(k)];
-    if (p) { const t = nextMorning(new Date(p)); return s.opensAt && new Date(s.opensAt) > t ? new Date(s.opensAt) : t; }
+    if (p) { const t = new Date(p); return s.opensAt && new Date(s.opensAt) > t ? new Date(s.opensAt) : t; }
     return s.opensAt ? new Date(s.opensAt) : null;
   }
-  const isOpen = k => { const t = opensAt(k); return !!t && t <= new Date(); };
+  // 音声ができしだい開く（本人「できたら出して」2026-12-07）：GASが音声はまだと言っている段階は開かない
+  const waitingAudio = k => { const s = stage(k); return !!s && (s.waitAudio || s.audioReady === false); };
+  const isOpen = k => { const t = opensAt(k); return !!t && t <= new Date() && !waitingAudio(k); };
   const stage = k => D.stages.find(s => s.key === k);
   function current(f) {   // 今の段階（科目ごと）：開いていて、まだ合格していない段階（無ければ最後に開いた段階）
     f = f || F;
@@ -291,10 +293,10 @@ audio { width: 100%; margin-top: 6px; }
     else if (!isOpen(cur)) {
       const t = opensAt(cur);
       h += '<div class="card"><div class="no">' + s.n + '</div><div class="ttl">' + esc(s.title) + '</div><div class="sec">' + esc(srcLine(s)) + '</div>' +
-        '<div class="note">' + (t ? md(t.toISOString()) + ' ' + hm(t.toISOString()) + ' に開きます。' : '前の段階に合格すると、次の朝に開きます。') + '</div></div>';
+        '<div class="note">' + (t && t <= new Date() && waitingAudio(cur) ? '音声を作っています。できしだい開きます（読み上げの無料枠の都合で、夕方以降になることがあります）。' : t ? md(t.toISOString()) + ' ' + hm(t.toISOString()) + ' に開きます（音声ができしだい）。' : '前の段階に合格すると、音声ができしだい開きます。') + '</div></div>';
     } else h += stageCard(s, true);
     const nx = cur && stage(nextKey(cur));
-    if (cur && S.passed[cur] && !nx) h += '<div class="card"><div class="ttl">次の段階は準備中です</div><div class="note">毎週金曜の夜に作り足します。届いたら次の朝に開きます。</div></div>';
+    if (cur && S.passed[cur] && !nx) h += '<div class="card"><div class="ttl">次の段階は準備中です</div><div class="note">毎週金曜の夜に作り足します。届いて音声ができたら開きます。</div></div>';
     const due = dueReview().length;
     if (due) h += '<div class="card"><div class="ttl">復習 ' + due + '問</div><div class="note">合格した段階の問題を、日をおいて出し直します。</div><div class="row"><button class="btn go" data-act="review">復習を始める</button></div></div>';
     h += syncLine();
@@ -308,22 +310,22 @@ audio { width: 100%; margin-top: 6px; }
     if (isChat(s.key)) h += chatBlock(s, passed, can);
     else {
       h += '<div class="row"><button class="btn go" data-act="test" data-k="' + s.key + '"' + (can ? '' : ' disabled') + '>' + (passed ? 'もう一度テストを受ける（10問）' : '確認テストを受ける（10問）') + '</button></div>';
-      if (passed) h += '<div class="note">合格しました（' + md(passed) + '）。' + (stage(nextKey(s.key)) ? '次の段階は ' + md(nextMorning(new Date(passed)).toISOString()) + ' の朝に開きます。' : '') + '</div>';
+      if (passed) h += '<div class="note">合格しました（' + md(passed) + '）。' + (stage(nextKey(s.key)) ? '次の段階は、音声ができしだい開きます。' : '') + '</div>';
       else if (!can) h += '<div class="note">今日はもう受けました。明日、別の10問で受け直せます。間違えたところを資料で確かめておきましょう。</div>';
-      else h += '<div class="note">' + PASS + '問以上で合格。合格した次の朝に、次の段階が開きます。</div>';
+      else h += '<div class="note">' + PASS + '問以上で合格。合格すると、音声ができしだい次の段階が開きます。</div>';
     }
     if (att.length) h += '<div class="hist">これまで：' + att.map(a => md(a.t) + ' ' + (a.chat ? (a.pass ? '合格' : '不合格') + '（チャット）' : a.score + '点')).join('、') + '</div>';
     return h + '</div>';
   }
   function chatBlock(s, passed, can) {   // 第2段階から：テストはチャットで
     let h = '';
-    if (passed) h += '<div class="note">合格しました（' + md(passed) + '）。' + (stage(nextKey(s.key)) ? '次の段階は ' + md(nextMorning(new Date(passed)).toISOString()) + ' の朝に開きます。' : '') + '</div>';
+    if (passed) h += '<div class="note">合格しました（' + md(passed) + '）。' + (stage(nextKey(s.key)) ? '次の段階は、音声ができしだい開きます。' : '') + '</div>';
     else if (!can) h += '<div class="note">今日はもう受けました。明日もう一度受けられます。言えなかったところを資料で確かめておきましょう。</div>';
     else h += '<div class="ttl" style="font-size:17px;margin-top:10px">テストはClaudeとのチャットで</div>' +
       '<div class="note">要点ごとに、自分の言葉で説明します（計算の段階は答えと考え方も）。資料を閉じてから、Claudeでsub-brainを開き、こう話しかけてください。</div>' +
       '<div class="phrase">' + esc(chatPhrase(s)) + '</div>' +
       '<div class="row"><button class="btn go" data-act="copy" data-t="' + esc(chatPhrase(s)) + '">この言い方をコピー</button></div>' +
-      '<div class="note">合格すると、次の朝' + (D.openHour || 3) + '時に次の段階が開きます。記録は10分ほどでここに届きます（上から下へ引っぱると読み込み直します）。</div>';
+      '<div class="note">合格すると、音声ができしだい次の段階が開きます。記録は10分ほどでここに届きます（上から下へ引っぱると読み込み直します）。</div>';
     h += '<div class="row"><button class="btn" data-act="practice" data-k="' + s.key + '">練習問題（10問・記録に残らない）</button></div>';
     return h;
   }
@@ -370,7 +372,7 @@ audio { width: 100%; margin-top: 6px; }
     const r = test.result, s = stage(test.key), ok = r.score >= PASS;
     let h = '<div class="card"><div class="note">第' + s.n + '段階 ' + esc(s.title) + '</div><div class="score' + (ok ? ' pass' : '') + '">' + r.score + '<small> / ' + test.qs.length + '</small></div>' +
       '<div class="ttl">' + (ok ? '合格です' : 'まだ合格ではありません') + '</div><div class="note">' +
-      (ok ? (stage(nextKey(test.key)) ? '次の段階は ' + md(nextMorning(new Date(r.t)).toISOString()) + ' の朝' + (D.openHour || 3) + '時に開きます。' : '次の段階は金曜の夜に作り足します。届いた次の朝に開きます。')
+      (ok ? (stage(nextKey(test.key)) ? '次の段階は、音声ができしだい開きます。' : '次の段階は金曜の夜に作り足します。届いて音声ができたら開きます。')
           : PASS + '問以上で合格です。間違えたところを資料で確かめて、明日、別の10問で受け直してください。金曜の夜までに合格していなければ、間違え方に合わせた補足の回を作ります。') + '</div>' +
       '<div class="row"><button class="btn go" data-act="home">一覧へ戻る</button>' + (ok ? '' : '<button class="btn" data-go="doc/' + s.key + '">資料を読む</button>') + '</div></div>';
     h += '<div class="card">' + test.qs.map((q, i) => {
