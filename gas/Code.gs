@@ -1,4 +1,4 @@
-/** AUTODIDACT の本体 v14（2026-12-07・チャットのテストの結果（Drive の chat_C002_YYYYMMDD_HHMM.json）を記録に取り込む＝第2段階からはClaudeが説明させて採点し、合格で次の朝に次の段階が開く。10分おきの読み上げのついでに取り込んでまとめも書き直す）／v13（2026-12-06・読み上げを gemini-3.8-flash-tts へ（2.5のプレビューは12/18に終わる・無料枠の1日10回はモデルごと）＝返ってくるWAVの頭を外してつなぐ・指示文は付けない（3.8は指示文まで読む）・＜間＞の間の長い段落は MAX_CHARS 字までにまとめる・1回にかかった秒を記録／v12 最後の429の中身を消さずに残す（ad_last_429）／v11 読み上げの間を25秒空ける＝1分3回の上限対策・1分の上限なら3分だけ休む／v10 429のときにどの上限か（quotaId）を記録／v9 読み上げは朝ニュースの4:20〜7:00だけ避けて、夜も読む＝夜22:00〜4:20はほかのGASが読まない／v8 読み上げの状態を記録して確かめ窓口に出す／v7 共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
+/** AUTODIDACT の本体 v15（2026-12-07・物理を足した＝科目ごとに第1段階の開く時刻（STARTS・物理は12/10 21:00）と計画（plan_P.json）・アプリへは plans と starts も渡す・金曜のまとめに科目ごとの current_by／last_attempt_by／week_attempts_by・読み上げは開く時刻が早い段階から＝化学と物理で1日の回数を分け合う）／v14（2026-12-07・チャットのテストの結果（Drive の chat_C002_YYYYMMDD_HHMM.json）を記録に取り込む＝第2段階からはClaudeが説明させて採点し、合格で次の朝に次の段階が開く。10分おきの読み上げのついでに取り込んでまとめも書き直す）／v13（2026-12-06・読み上げを gemini-3.8-flash-tts へ（2.5のプレビューは12/18に終わる・無料枠の1日10回はモデルごと）＝返ってくるWAVの頭を外してつなぐ・指示文は付けない（3.8は指示文まで読む）・＜間＞の間の長い段落は MAX_CHARS 字までにまとめる・1回にかかった秒を記録／v12 最後の429の中身を消さずに残す（ad_last_429）／v11 読み上げの間を25秒空ける＝1分3回の上限対策・1分の上限なら3分だけ休む／v10 429のときにどの上限か（quotaId）を記録／v9 読み上げは朝ニュースの4:20〜7:00だけ避けて、夜も読む＝夜22:00〜4:20はほかのGASが読まない／v8 読み上げの状態を記録して確かめ窓口に出す／v7 共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
  *  - アプリの受け口（doPost）：data＝段階のデータ／pull・push＝記録（テストの結果・合格・復習）
  *  - 番組（doGet）＝RSS。**開いた段階の音声だけ**を出す
  *  - 読み上げ（ttsJob・10分おき）：Drive「ポッドキャスト/AUTODIDACT」の 原稿_C001.txt などを Gemini TTS で audio_C001.wav に（作り置き）
@@ -8,7 +8,10 @@ const DATA_FOLDER_ID = '1SAxM-GanaJslFaHEnWkRFNW-8NR319vH';   // ポッドキャ
 const AUDIO_FOLDER_ID = '1DsULqC-NA7j5RARkCo7ADKsHoMnl9lRw';  // ポッドキャスト/AUTODIDACT/音声
 const TZ = 'Asia/Tokyo';
 const FEED_TITLE = 'AUTODIDACT';
-const START = '2026-12-06T05:00:00+09:00';   // 第1段階が開く時刻（本人「化学の初回明日配信したい」で12/12→12/6に前倒し）
+const START = '2026-12-06T05:00:00+09:00';   // 化学の第1段階が開く時刻（本人「化学の初回明日配信したい」で12/12→12/6に前倒し）
+// 科目ごとの第1段階が開く時刻（v15・2026-12-07 物理を足した。本人「物理は木曜夜配信」「初回だけ木曜夜」「21:00」）
+const STARTS = { C: START, P: '2026-12-10T21:00:00+09:00' };
+const PLAN_FILES = { C: 'plan.json', P: 'plan_P.json' };
 const OPEN_HOUR = 5;                          // 合格した次の朝、この時刻に次の段階が開く
 const STATE_FILE = 'state.json', SUMMARY_FILE = 'summary.json', PLAN_FILE = 'plan.json', COVER_FILE = 'cover.jpg';
 const SCRIPT_RE = /^原稿_([A-Z])(\d{3})(?:_補足(\d+))?\.txt$/;
@@ -25,7 +28,7 @@ const BLOCKS_PER_RUN = 3;
 const GAP_SEC = 0.6, PAUSE_SEC = 4;
 const TTS_MODEL = 'gemini-3.8-flash-tts';   // スクリプトプロパティ ad_tts_model があればそちら（戻す＝gemini-2.5-flash-preview-tts。12/18まで）
 const MAX_CHARS = 1500;                      // 1回に読ませる字数の上限（＜間＞の区切りの中を段落でまとめる。約4〜5分）。時間切れが出たら半分にする（ad_max_chars）
-const VERSION_TAG = 'v14';
+const VERSION_TAG = 'v15';
 
 // ---------- 入口 ----------
 function setup() {
@@ -68,7 +71,7 @@ function doPost(e) {
 }
 
 // 番組（RSS）：開いた段階の音声だけ
-const VERSION = 'v14';
+const VERSION = 'v15';
 function doGet(e) {
   if (e && e.parameter && e.parameter.info) {   // 確かめ窓口：版・第1段階の時刻・段階ごとの開く時刻だけ（合言葉なし・中身は出さない）
     try {
@@ -77,7 +80,7 @@ function doGet(e) {
         used_today: Number(pp.getProperty('ad_tts_' + today) || 0), done: JSON.parse(pp.getProperty('ad_done') || '[]'),
         scripts: scripts_().map(function (s) { return s.key + ':' + JSON.parse(pp.getProperty('ad_blk_' + s.key) || '[]').length + '/' + splitBlocks_(s.file.getBlob().getDataAsString('UTF-8')).length; }),
         last_run: pp.getProperty('ad_last_run') || '', last_status: pp.getProperty('ad_last_status') || '', last_err: pp.getProperty('ad_last_err') || '', last_429: pp.getProperty('ad_last_429') || '', wait_429_until: pp.getProperty('ad_wait_until') || '', model: model_(), max_chars: maxChars_(), last_ms: pp.getProperty('ad_last_ms') || '' };
-      return out_({ ok: true, version: VERSION, start: START, now: d.at, tts: tts, stages: d.stages.map(function (s) { return { key: s.key, opensAt: s.opensAt, audio: (s.audio || []).length }; }) });
+      return out_({ ok: true, version: VERSION, start: START, starts: STARTS, now: d.at, tts: tts, stages: d.stages.map(function (s) { return { key: s.key, opensAt: s.opensAt, audio: (s.audio || []).length }; }) });
     }
     catch (err) { return out_({ ok: false, version: VERSION, start: START, error: String(err).slice(0, 200) }); }
   }
@@ -161,7 +164,7 @@ function openTimes_(st, built) {
   keys.forEach(function (k) {
     const b = built[k], prevKey = b.field + ('00' + (b.n - 1)).slice(-3);
     var t = null;
-    if (b.n === 1) t = new Date(START);
+    if (b.n === 1) t = new Date(STARTS[b.field] || START);
     else if (passed[prevKey]) t = nextMorning_(new Date(passed[prevKey]));
     if (t && b.first > t) t = b.first;   // 作り置きが追いつかず、あとからできたときは、できた時刻に開く
     if (t) opens[k] = t;
@@ -186,14 +189,17 @@ function data_(clientState) {
   const built = builtStages_(), opens = openTimes_(st, built), now = new Date();
   const p = PropertiesService.getScriptProperties();
   const eps = JSON.parse(p.getProperty('episodes') || '[]');
-  const plan = readJson_(PLAN_FILE) || { field: '', stages: [] };
+  const plans = {};
+  Object.keys(PLAN_FILES).forEach(function (f) { const pl = readJson_(PLAN_FILES[f]); if (pl) plans[f] = pl; });
+  const plan = plans.C || { field: '', stages: [] };
   const stages = [];
   const openKeys = Object.keys(opens).filter(function (k) { return k.indexOf('_') < 0 && opens[k] <= now; }).sort();
-  const last = openKeys.length ? openKeys[openKeys.length - 1] : null;
+  const lastBy = {};   // 科目ごとの、最後に開いた段階
+  openKeys.forEach(function (k) { lastBy[k.charAt(0)] = k; });
   Object.keys(built).sort().forEach(function (k) {
-    const b = built[k];
+    const b = built[k], last = lastBy[b.field];
     const isOpen = opens[k] && opens[k] <= now;
-    const isNext = last && b.field === last.charAt(0) && b.n === Number(last.slice(1)) + 1;   // 1つ先までは持たせる（ネット無しでも朝に開けるように）
+    const isNext = last && b.n === Number(last.slice(1)) + 1;   // 1つ先までは持たせる（ネット無しでも朝に開けるように）
     if (!isOpen && !isNext && !(b.n === 1 && !last)) return;
     const s = JSON.parse(b.file.getBlob().getDataAsString('UTF-8'));
     s.key = k;
@@ -206,7 +212,7 @@ function data_(clientState) {
       .map(function (ep) { return { key: ep.key, title: ep.t, url: 'https://drive.google.com/uc?export=download&id=' + ep.id, dur: ep.dur }; });
     stages.push(s);
   });
-  return { ok: true, field: plan.field, plan: plan.stages, stages: stages, start: START, openHour: OPEN_HOUR, at: now.toISOString() };
+  return { ok: true, field: plan.field, plan: plan.stages, plans: plans, stages: stages, start: START, starts: STARTS, openHour: OPEN_HOUR, at: now.toISOString() };
 }
 
 // ---------- 記録 ----------
@@ -281,18 +287,29 @@ function summary_(st) {
   const built = builtStages_(), opens = openTimes_(st, built), now = new Date();
   const passed = Object.keys(st.passed || {}).sort();
   const openKeys = Object.keys(opens).filter(function (k) { return k.indexOf('_') < 0 && opens[k] <= now; }).sort();
-  const cur = openKeys.filter(function (k) { return !(st.passed || {})[k]; })[0] || (openKeys.length ? openKeys[openKeys.length - 1] : 'C001');
+  const cur = openKeys.filter(function (k) { return k.charAt(0) === 'C' && !(st.passed || {})[k]; })[0] || (openKeys.filter(function (k) { return k.charAt(0) === 'C'; }).slice(-1)[0] || 'C001');
+  const currentBy = {}, lastBy = {}, weekBy = {};   // 科目ごと（v15）。金曜の定期実行は科目ごとに「止める・作る」を決める
+  Object.keys(STARTS).forEach(function (f) {
+    const ok = openKeys.filter(function (k) { return k.charAt(0) === f; });
+    currentBy[f] = ok.filter(function (k) { return !(st.passed || {})[k]; })[0] || ok.slice(-1)[0] || (f + '001');
+    lastBy[f] = ''; weekBy[f] = 0;
+  });
   const week = now.getTime() - 7 * 86400000;
   var weekAttempts = 0;
   var lastAttempt = '';
   const attempts = {};   // まだ合格していない段階の、最近5回（金曜の定期実行が「今の段階」を自分で決めるので、1つに絞らない）
   Object.keys(st.attempts || {}).forEach(function (k) {
-    (st.attempts[k] || []).forEach(function (a) { if (new Date(a.t).getTime() >= week) weekAttempts++; if (a.t > lastAttempt) lastAttempt = a.t; });
+    const f = k.charAt(0);
+    (st.attempts[k] || []).forEach(function (a) {
+      if (new Date(a.t).getTime() >= week) { weekAttempts++; weekBy[f] = (weekBy[f] || 0) + 1; }
+      if (a.t > lastAttempt) lastAttempt = a.t;
+      if (a.t > (lastBy[f] || '')) lastBy[f] = a.t;
+    });
     if (!(st.passed || {})[k]) attempts[k] = st.attempts[k].slice(-5).map(function (a) { return { t: a.t, score: a.score, wrong: a.wrong, wrong_keys: a.keys, chat: a.chat, pass: a.pass, total: a.total }; });
   });
-  return { updated: now.toISOString(), current: cur, passed: passed, open: openKeys, built: Object.keys(built).sort(),
-           attempts: attempts, last_attempt: lastAttempt,
-           week_attempts: weekAttempts, review_due: Object.keys(st.review || {}).filter(function (q) { return new Date(st.review[q].due) <= now; }).length };
+  return { updated: now.toISOString(), current: cur, current_by: currentBy, passed: passed, open: openKeys, built: Object.keys(built).sort(),
+           attempts: attempts, last_attempt: lastAttempt, last_attempt_by: lastBy,
+           week_attempts: weekAttempts, week_attempts_by: weekBy, review_due: Object.keys(st.review || {}).filter(function (q) { return new Date(st.review[q].due) <= now; }).length };
 }
 
 // ---------- 読み上げ（世界の教養のGASと同じ作り。原稿は段階ごと） ----------
@@ -348,9 +365,23 @@ function scripts_() {   // 原稿の一覧（段階の順・補足はその段�
   out.sort(function (a, b) { return a.key < b.key ? -1 : 1; });
   return out;
 }
+// 読み上げの順番（v15）：開く時刻が早いものから。まだ開く見込みが無いものは、その科目で最後に開いた段階からの近さの順
+//（化学と物理で1日の回数を分け合うので、作り置きの先の段階より、もうすぐ開く段階を先に読む）
+function ttsOrder_(list) {
+  if (list.length < 2) return list;
+  const opens = openTimes_(state_(), builtStages_()), now = new Date(), lastN = {};
+  Object.keys(opens).forEach(function (k) { if (k.indexOf('_') < 0 && opens[k] <= now) { const f = k.charAt(0), n = Number(k.slice(1, 4)); if (!(lastN[f] >= n)) lastN[f] = n; } });
+  const far = Date.UTC(2100, 0, 1);
+  const pri = function (s) {
+    const t = opens[s.key] || opens[s.stage];
+    if (t) return t.getTime();
+    return far + ((Number(s.stage.slice(1, 4)) - (lastN[s.stage.charAt(0)] || 0)) * 86400000);
+  };
+  return list.map(function (s) { return { s: s, p: pri(s) }; }).sort(function (a, b) { return a.p - b.p || (a.s.key < b.s.key ? -1 : 1); }).map(function (x) { return x.s; });
+}
 function processOneBlock_(p, force) {
   const done = JSON.parse(p.getProperty('ad_done') || '[]');
-  const target = scripts_().filter(function (s) { return done.indexOf(s.key) < 0; })[0];
+  const target = ttsOrder_(scripts_().filter(function (s) { return done.indexOf(s.key) < 0; }))[0];
   if (!target) return 'wait';
   const raw = target.file.getBlob().getDataAsString('UTF-8').replace(/^﻿/, '');
   const nl = raw.indexOf('\n'), first = nl >= 0 ? raw.slice(0, nl) : raw;

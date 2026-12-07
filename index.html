@@ -80,6 +80,9 @@ audio { width: 100%; margin-top: 6px; }
 .phrase { font-size: 18px; font-weight: 700; background: var(--blue-soft); border-radius: 10px; padding: 10px 14px; margin-top: 8px; user-select: all; }
 .key input { width: 100%; font: inherit; font-size: 18px; padding: 12px; border: 1.5px solid var(--line); border-radius: 10px; margin: 10px 0; }
 .err { color: var(--ng); font-size: 14px; margin-top: 6px; }
+.tabs { display: flex; gap: 6px; margin: 0 0 12px; }
+.tab { flex: 1; border: 0; border-radius: 10px; padding: 10px 8px; font-weight: 700; font-size: 15px; background: #E3EAE8; color: var(--ink); }
+.tab.on { background: var(--ink); color: #fff; }
 .sync { font-size: 12px; color: var(--mute); text-align: center; margin-top: 18px; }
 @media (prefers-reduced-motion: no-preference) { .bar i { transition: width .25s; } }
 </style>
@@ -91,13 +94,17 @@ audio { width: 100%; margin-top: 6px; }
 (function () {
   'use strict';
   const GAS_URL = window.GAS_URL || '';
-  const KEY_STORE = 'ad.key', STATE_STORE = 'ad.state', DATA_STORE = 'ad.data';
+  const KEY_STORE = 'ad.key', STATE_STORE = 'ad.state', DATA_STORE = 'ad.data', SUB_STORE = 'ad.sub';
+  // 科目（2026-12-07 物理を足した。本人「アプリの升の表は分野ごとにお願い」）：C＝化学・P＝物理。マス目と今の段階は科目ごと
+  const SUBJ = { C: { name: '化学', sub: { '基礎': '化学基礎', '化学': '化学', '発展': '発展（高校の範囲の外）' } },
+                 P: { name: '物理', sub: { '基礎': '物理基礎', '物理': '物理', '大学': '大学（高校の範囲の外）' } } };
   const TEST_SIZE = 10, PASS = 8, REVIEW_PER_STAGE = 5, REVIEW_MAX = 10;
   // 第2段階からは、合否をClaudeとのチャット（口頭試問）で決める（2026-12-07 本人「選択肢じゃ理解度確かめられない」→T1・K1・S2）。
   // Claude が Drive に置いた結果を GAS が取り込み、記録（S.passed・S.attempts）に入る。選択問題は練習と復習に使う
-  const CHAT_FROM = 2;
-  const isChat = k => Number(String(k).slice(1)) >= CHAT_FROM;
-  const chatPhrase = n => 'AUTODIDACTのテスト 第' + n + '段階';
+  const CHAT_FROM = { C: 2, P: 1 };   // 物理は第1段階からチャット
+  const isChat = k => Number(String(k).slice(1, 4)) >= (CHAT_FROM[String(k).charAt(0)] || 2);
+  const fname = k => (SUBJ[String(k).charAt(0)] || { name: '' }).name;
+  const chatPhrase = s => 'AUTODIDACTのテスト ' + fname(s.key) + ' 第' + s.n + '段階';
   const IV = [1, 3, 7, 16, 35, 80, 180];   // 復習の間隔（日）
   const app = document.getElementById('app');
   const $ = s => app.querySelector(s);
@@ -107,6 +114,7 @@ audio { width: 100%; margin-top: 6px; }
 
   let S = load(STATE_STORE, { attempts: {}, passed: {}, review: {} });
   let D = load(DATA_STORE, { field: '', plan: [], stages: [], start: '2026-12-06T05:00:00+09:00', openHour: 5 });
+  let F = load(SUB_STORE, 'C');
   let sync = { busy: false, loading: false, at: null, err: '' };
   let test = null;   // 受けている途中のテスト { key, qs:[…], i, ans:[…], mode:'test'|'review' }
 
@@ -129,16 +137,18 @@ audio { width: 100%; margin-top: 6px; }
   function opensAt(k) {
     const s = stage(k);
     if (!s) return null;
-    if (Number(k.slice(1)) === 1) return new Date(D.start);
+    if (Number(k.slice(1)) === 1) return new Date((D.starts && D.starts[k.charAt(0)]) || D.start);
     const p = S.passed[prevKey(k)];
     if (p) { const t = nextMorning(new Date(p)); return s.opensAt && new Date(s.opensAt) > t ? new Date(s.opensAt) : t; }
     return s.opensAt ? new Date(s.opensAt) : null;
   }
   const isOpen = k => { const t = opensAt(k); return !!t && t <= new Date(); };
   const stage = k => D.stages.find(s => s.key === k);
-  function current() {   // 今の段階：開いていて、まだ合格していない段階（無ければ最後に開いた段階）
-    const open = D.stages.map(s => s.key).filter(isOpen).sort();
-    return open.find(k => !S.passed[k]) || open[open.length - 1] || (D.stages[0] && D.stages[0].key) || null;
+  function current(f) {   // 今の段階（科目ごと）：開いていて、まだ合格していない段階（無ければ最後に開いた段階）
+    f = f || F;
+    const mine = D.stages.filter(s => s.key.charAt(0) === f);
+    const open = mine.map(s => s.key).filter(isOpen).sort();
+    return open.find(k => !S.passed[k]) || open[open.length - 1] || (mine[0] && mine[0].key) || null;
   }
   function canTake(k) {   // 落ちたら翌日から（1日1回）
     if (S.passed[k]) return true;
@@ -180,7 +190,7 @@ audio { width: 100%; margin-top: 6px; }
       .then(() => api('data', { state: S })).then(r => {
         if (r.error === 'key') throw new Error('key');
         if (!r.ok) return;
-        D = { field: r.field, plan: r.plan || [], stages: r.stages || [], start: r.start, openHour: r.openHour, at: r.at };
+        D = { field: r.field, plan: r.plan || [], plans: r.plans || null, stages: r.stages || [], start: r.start, starts: r.starts || null, openHour: r.openHour, at: r.at };
         ensureReview(); save(DATA_STORE, D); save(STATE_STORE, S); sync.at = new Date(); sync.err = '';
       }).then(push).catch(e => { if (String(e.message) === 'key') { try { localStorage.removeItem(KEY_STORE); } catch (x) {} keyErr = '合言葉が合っていません。'; } else sync.err = 'offline'; })
       .then(() => { sync.loading = false; if (!test) render(); prefetch(); });
@@ -251,10 +261,24 @@ audio { width: 100%; margin-top: 6px; }
       '<button class="btn go" data-act="setkey">合言葉を保存して始める</button>' + (keyErr ? '<div class="err">' + esc(keyErr) + '</div>' : '') + '</div>';
   }
 
+  function fields() {   // 出す科目：計画か段階のデータがある科目
+    const f = Object.keys(SUBJ).filter(x => (D.plans && D.plans[x]) || D.stages.some(s => s.key.charAt(0) === x) || (x === 'C' && D.plan.length));
+    return f.length ? f : ['C'];
+  }
+  function planOf(f) {
+    const pl = D.plans && D.plans[f];
+    if (pl && pl.stages && pl.stages.length) return pl.stages;
+    if (f === 'C' && D.plan.length) return D.plan;
+    return D.stages.filter(s => s.key.charAt(0) === f).map(s => ({ key: s.key, n: s.n, title: s.title }));
+  }
   function renderHome() {
-    const cur = current(), plan = D.plan.length ? D.plan : D.stages.map(s => ({ key: s.key, n: s.n, title: s.title }));
-    const nPass = Object.keys(S.passed).length;
-    let h = '<h1>AUTODIDACT</h1><div class="sub">いまの分野：' + esc(D.field || '—') + '（' + plan.length + '段階）　' + nPass + ' 段階に合格</div>';
+    const fs = fields();
+    if (fs.indexOf(F) < 0) F = fs[0];
+    const cur = current(), plan = planOf(F);
+    const nPass = Object.keys(S.passed).filter(k => k.charAt(0) === F).length;
+    let h = '<h1>AUTODIDACT</h1>';
+    if (fs.length > 1) h += '<div class="tabs" role="tablist">' + fs.map(f => '<button class="tab' + (f === F ? ' on' : '') + '" role="tab" aria-selected="' + (f === F) + '" data-act="sub" data-f="' + f + '">' + esc(SUBJ[f].name) + '</button>').join('') + '</div>';
+    h += '<div class="sub">' + esc(SUBJ[F].name) + '（' + plan.length + '段階）　' + nPass + ' 段階に合格</div>';
     h += '<div class="grid" role="list">' + plan.map(p => {
       const nk = cur && (S.passed[cur] || !isOpen(cur) ? cur : nextKey(cur));
       const k = p.key, st = S.passed[k] ? 'pass' : (k === cur && isOpen(k)) ? 'open' : (k === nk && stage(k) && !isOpen(k)) ? 'wait' : 'lock';
@@ -276,7 +300,7 @@ audio { width: 100%; margin-top: 6px; }
     h += syncLine();
     app.innerHTML = h;
   }
-  const srcLine = s => 'OpenStax ' + (s.sec || '') + (s.subject ? '・' + ({ '基礎': '化学基礎', '化学': '化学', '発展': '発展（高校の範囲の外）' }[s.subject] || s.subject) : '');
+  const srcLine = s => (s.src || 'OpenStax ' + (s.sec || '')) + (s.subject ? '・' + ((SUBJ[s.key.charAt(0)] || SUBJ.C).sub[s.subject] || s.subject) : '');
   function stageCard(s, onHome) {
     const passed = S.passed[s.key], can = canTake(s.key), att = S.attempts[s.key] || [];
     let h = '<div class="card"><div class="no">' + s.n + '</div><div class="ttl">' + esc(s.title) + '</div><div class="sec">' + esc(srcLine(s)) + '</div>';
@@ -297,8 +321,8 @@ audio { width: 100%; margin-top: 6px; }
     else if (!can) h += '<div class="note">今日はもう受けました。明日もう一度受けられます。言えなかったところを資料で確かめておきましょう。</div>';
     else h += '<div class="ttl" style="font-size:17px;margin-top:10px">テストはClaudeとのチャットで</div>' +
       '<div class="note">要点ごとに、自分の言葉で説明します（計算の段階は答えと考え方も）。資料を閉じてから、Claudeでsub-brainを開き、こう話しかけてください。</div>' +
-      '<div class="phrase">' + esc(chatPhrase(s.n)) + '</div>' +
-      '<div class="row"><button class="btn go" data-act="copy" data-t="' + esc(chatPhrase(s.n)) + '">この言い方をコピー</button></div>' +
+      '<div class="phrase">' + esc(chatPhrase(s)) + '</div>' +
+      '<div class="row"><button class="btn go" data-act="copy" data-t="' + esc(chatPhrase(s)) + '">この言い方をコピー</button></div>' +
       '<div class="note">合格すると、次の朝5時に次の段階が開きます。記録は10分ほどでここに届きます（上から下へ引っぱると読み込み直します）。</div>';
     h += '<div class="row"><button class="btn" data-act="practice" data-k="' + s.key + '">練習問題（10問・記録に残らない）</button></div>';
     return h;
@@ -314,7 +338,7 @@ audio { width: 100%; margin-top: 6px; }
   }
   function renderDoc(k) {
     const s = stage(k);
-    app.innerHTML = '<button class="back" data-act="back">← 第' + s.n + '段階へ</button><div class="card doc"><div class="ttl">第' + s.n + '段階 ' + esc(s.title) + '</div>' + s.doc_html + '</div>' +
+    app.innerHTML = '<button class="back" data-act="back">← 第' + s.n + '段階へ</button><div class="card doc"><div class="ttl">' + esc(fname(k)) + ' 第' + s.n + '段階 ' + esc(s.title) + '</div>' + s.doc_html + '</div>' +
       (isChat(k) ? '<div class="row"><button class="btn go" data-go="stage/' + k + '">テストの受け方へ</button></div>'
         : '<div class="row"><button class="btn go" data-act="test" data-k="' + k + '"' + (canTake(k) ? '' : ' disabled') + '>確認テストを受ける（10問）</button></div>');
     app.querySelectorAll('img[data-fig]').forEach(im => {   // 資料の中の絵：DriveのURLを入れる。無い・読めないときは枠ごと隠す
@@ -328,7 +352,7 @@ audio { width: 100%; margin-top: 6px; }
     const q = test.qs[test.i], n = test.qs.length, a = test.ans[test.i];
     const review = test.mode !== 'test', shown = review && test.shown;
     let h = '<button class="back" data-act="quit">やめる</button><div class="bar"><i style="width:' + (test.i / n * 100) + '%"></i></div>' +
-      '<div class="note">' + (test.mode === 'practice' ? '第' + Number(test.key.slice(1)) + '段階の練習' : review ? '復習' : '第' + Number(test.key.slice(1)) + '段階の確認テスト') + '　' + (test.i + 1) + ' / ' + n + '</div>' +
+      '<div class="note">' + (test.mode === 'practice' ? fname(test.key) + ' 第' + Number(test.key.slice(1)) + '段階の練習' : review ? '復習' : fname(test.key) + ' 第' + Number(test.key.slice(1)) + '段階の確認テスト') + '　' + (test.i + 1) + ' / ' + n + '</div>' +
       '<div class="card"><div class="q">' + esc(q.q) + '</div>';
     if (q.type === 'choice') h += q.opts.map((o, i) => {
       let c = a === o ? ' on' : '';
@@ -337,7 +361,7 @@ audio { width: 100%; margin-top: 6px; }
     }).join('');
     else h += '<div class="num"><input id="ans" inputmode="decimal" autocomplete="off" value="' + esc(a || '') + '" aria-label="答えの数"' + (shown ? ' disabled' : '') + '><span>' + esc(q.unit || '') + '</span></div><div class="note">数だけを入れてください（全角でも、単位をつけても大丈夫です）。</div>';
     if (shown) h += '<div class="res"><span class="mk ' + (correct(q, a) ? 'o">○ 正解' : 'x">× 正解は「' + esc(q.answer) + (q.unit ? ' ' + esc(q.unit) : '') + '」') + '</span><div class="ex">' + esc(q.note) + '</div>' +
-      (!correct(q, a) && stage(q.stage) ? '<div class="note"><a href="#doc/' + q.stage + '">第' + Number(q.stage.slice(1)) + '段階の資料に戻る</a></div>' : '') + '</div>';
+      (!correct(q, a) && stage(q.stage) ? '<div class="note"><a href="#doc/' + q.stage + '">' + esc(fname(q.stage)) + ' 第' + Number(q.stage.slice(1)) + '段階の資料に戻る</a></div>' : '') + '</div>';
     h += '</div><div class="row">' + (review && !shown ? '<button class="btn go" data-act="check">答え合わせ</button>' : '<button class="btn go" data-act="next">' + (test.i + 1 < n ? '次の問題へ' : (test.mode === 'practice' ? '練習を終える' : review ? '復習を終える' : '採点する')) + '</button>') + '</div>';
     app.innerHTML = h;
     const inp = $('#ans'); if (inp && !shown) inp.addEventListener('input', () => { test.ans[test.i] = inp.value; });
@@ -400,6 +424,7 @@ audio { width: 100%; margin-top: 6px; }
     if (!b || b.disabled) return;
     if (b.dataset.go) return go(b.dataset.go);
     const act = b.dataset.act;
+    if (act === 'sub') { F = b.dataset.f; save(SUB_STORE, F); return renderHome(); }
     if (act === 'setkey') { const v = $('#k').value.trim(); if (!v) return; try { localStorage.setItem(KEY_STORE, v); } catch (x) {} keyErr = ''; render(); refresh(); return; }
     if (act === 'back') { if (history.length > 1) history.back(); else go('', true); return; }
     if (act === 'home') { test = null; return go('', true); }
@@ -466,7 +491,8 @@ audio { width: 100%; margin-top: 6px; }
   function prefetch() {   // 開いている段階の絵とPDFを、つながっているうちに端末へ
     const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
     if (!sw) return;
-    const urls = D.stages.filter(s => isOpen(s.key) || s.key === nextKey(current() || '')).flatMap(s => [s.imgUrl].concat(Object.values(s.figUrls || {}))).filter(Boolean);
+    const nexts = fields().map(f => nextKey(current(f) || (f + '000')));
+    const urls = D.stages.filter(s => isOpen(s.key) || nexts.indexOf(s.key) >= 0).flatMap(s => [s.imgUrl].concat(Object.values(s.figUrls || {}))).filter(Boolean);
     if (urls.length) sw.postMessage({ type: 'prefetch', urls: urls });
   }
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
