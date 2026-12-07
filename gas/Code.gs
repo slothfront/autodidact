@@ -1,4 +1,4 @@
-/** AUTODIDACT の本体 v13（2026-12-06・読み上げを gemini-3.8-flash-tts へ（2.5のプレビューは12/18に終わる・無料枠の1日10回はモデルごと）＝返ってくるWAVの頭を外してつなぐ・指示文は付けない（3.8は指示文まで読む）・＜間＞の間の長い段落は MAX_CHARS 字までにまとめる・1回にかかった秒を記録／v12 最後の429の中身を消さずに残す（ad_last_429）／v11 読み上げの間を25秒空ける＝1分3回の上限対策・1分の上限なら3分だけ休む／v10 429のときにどの上限か（quotaId）を記録／v9 読み上げは朝ニュースの4:20〜7:00だけ避けて、夜も読む＝夜22:00〜4:20はほかのGASが読まない／v8 読み上げの状態を記録して確かめ窓口に出す／v7 共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
+/** AUTODIDACT の本体 v14（2026-12-07・チャットのテストの結果（Drive の chat_C002_YYYYMMDD_HHMM.json）を記録に取り込む＝第2段階からはClaudeが説明させて採点し、合格で次の朝に次の段階が開く。10分おきの読み上げのついでに取り込んでまとめも書き直す）／v13（2026-12-06・読み上げを gemini-3.8-flash-tts へ（2.5のプレビューは12/18に終わる・無料枠の1日10回はモデルごと）＝返ってくるWAVの頭を外してつなぐ・指示文は付けない（3.8は指示文まで読む）・＜間＞の間の長い段落は MAX_CHARS 字までにまとめる・1回にかかった秒を記録／v12 最後の429の中身を消さずに残す（ad_last_429）／v11 読み上げの間を25秒空ける＝1分3回の上限対策・1分の上限なら3分だけ休む／v10 429のときにどの上限か（quotaId）を記録／v9 読み上げは朝ニュースの4:20〜7:00だけ避けて、夜も読む＝夜22:00〜4:20はほかのGASが読まない／v8 読み上げの状態を記録して確かめ窓口に出す／v7 共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
  *  - アプリの受け口（doPost）：data＝段階のデータ／pull・push＝記録（テストの結果・合格・復習）
  *  - 番組（doGet）＝RSS。**開いた段階の音声だけ**を出す
  *  - 読み上げ（ttsJob・10分おき）：Drive「ポッドキャスト/AUTODIDACT」の 原稿_C001.txt などを Gemini TTS で audio_C001.wav に（作り置き）
@@ -13,6 +13,7 @@ const OPEN_HOUR = 5;                          // 合格した次の朝、この�
 const STATE_FILE = 'state.json', SUMMARY_FILE = 'summary.json', PLAN_FILE = 'plan.json', COVER_FILE = 'cover.jpg';
 const SCRIPT_RE = /^原稿_([A-Z])(\d{3})(?:_補足(\d+))?\.txt$/;
 const STAGE_RE = /^stage_([A-Z])(\d{3})\.json$/;
+const CHAT_RE = /^chat_([A-Z]\d{3})_(\d{8})_(\d{4})\.json$/;   // チャットのテストの結果（Claude が置く）
 
 const VOICE = 'Leda';
 // 3.8は指示文まで声にするので付けない（sub-brainの gemini.py で2026-11-16に確認）。2.5に戻すときだけ STYLE を使う
@@ -24,7 +25,7 @@ const BLOCKS_PER_RUN = 3;
 const GAP_SEC = 0.6, PAUSE_SEC = 4;
 const TTS_MODEL = 'gemini-3.8-flash-tts';   // スクリプトプロパティ ad_tts_model があればそちら（戻す＝gemini-2.5-flash-preview-tts。12/18まで）
 const MAX_CHARS = 1500;                      // 1回に読ませる字数の上限（＜間＞の区切りの中を段落でまとめる。約4〜5分）。時間切れが出たら半分にする（ad_max_chars）
-const VERSION_TAG = 'v13';
+const VERSION_TAG = 'v14';
 
 // ---------- 入口 ----------
 function setup() {
@@ -32,7 +33,7 @@ function setup() {
   ScriptApp.newTrigger('ttsJob').timeBased().everyMinutes(10).create();
   Logger.log('OK: 10分おきの読み上げを入れました。データ＝' + folder_().getName() + '／音声＝' + audio_().getName());
 }
-function ttsJob() { runJob_(false); }
+function ttsJob() { try { syncChat_(); } catch (e) { console.error(e); } runJob_(false); }
 function testNow() { runJob_(true); }   // 時間帯・1日の上限を無視して最大 BLOCKS_PER_RUN ブロック
 /** 作り直したい回：引数に 'C001' や 'C001_補足1'（関数の選択から実行するときは下の1行の既定を書き換える） */
 function redo(key) {
@@ -57,7 +58,7 @@ function doPost(e) {
   if (req.key !== key) return out_({ ok: false, error: 'key' });
   try {
     if (req.action === 'data') return out_(data_(req.state || null));
-    if (req.action === 'pull') return out_({ ok: true, state: readJson_(STATE_FILE) });
+    if (req.action === 'pull') return out_({ ok: true, state: state_() });
     if (req.action === 'push') return out_(push_(req.state || {}));
     return out_({ ok: false, error: 'unknown action' });
   } catch (err) {
@@ -67,7 +68,7 @@ function doPost(e) {
 }
 
 // 番組（RSS）：開いた段階の音声だけ
-const VERSION = 'v13';
+const VERSION = 'v14';
 function doGet(e) {
   if (e && e.parameter && e.parameter.info) {   // 確かめ窓口：版・第1段階の時刻・段階ごとの開く時刻だけ（合言葉なし・中身は出さない）
     try {
@@ -81,7 +82,7 @@ function doGet(e) {
     catch (err) { return out_({ ok: false, version: VERSION, start: START, error: String(err).slice(0, 200) }); }
   }
   const p = PropertiesService.getScriptProperties();
-  const st = readJson_(STATE_FILE) || {};
+  const st = state_();
   const opens = openTimes_(st, builtStages_());
   const now = new Date();
   const eps = JSON.parse(p.getProperty('episodes') || '[]').filter(function (ep) { return opens[ep.key] && opens[ep.key] <= now; });
@@ -181,7 +182,7 @@ function openTimes_(st, built) {
 
 // ---------- アプリへのデータ ----------
 function data_(clientState) {
-  const st = mergeState_(readJson_(STATE_FILE) || {}, clientState || {});
+  const st = mergeState_(state_(), clientState || {});
   const built = builtStages_(), opens = openTimes_(st, built), now = new Date();
   const p = PropertiesService.getScriptProperties();
   const eps = JSON.parse(p.getProperty('episodes') || '[]');
@@ -228,11 +229,48 @@ function mergeState_(a, b) {
   });
   return out;
 }
+// ---------- チャットのテスト（v14） ----------
+// Claude が置く chat_C002_YYYYMMDD_HHMM.json = { stage, t, pass, score, total, marks, wrong_keys }
+// → attempts に { t, score, total, chat:true, pass, qids:[], wrong:[], keys } ・合格なら passed
+function chatState_() {
+  const out = { attempts: {}, passed: {} }, it = folder_().searchFiles("title contains 'chat_' and trashed = false");
+  while (it.hasNext()) {
+    const f = it.next(), m = CHAT_RE.exec(f.getName());
+    if (!m) continue;
+    var r;
+    try { r = JSON.parse(f.getBlob().getDataAsString('UTF-8')); } catch (e) { console.error('chat ' + f.getName() + ': ' + e); continue; }
+    const k = m[1];
+    if (r.stage && r.stage !== k) continue;
+    const t = new Date(r.t || (m[2].slice(0, 4) + '-' + m[2].slice(4, 6) + '-' + m[2].slice(6) + 'T' + m[3].slice(0, 2) + ':' + m[3].slice(2) + ':00+09:00'));
+    if (isNaN(t.getTime())) continue;
+    const iso = t.toISOString(), pass = r.pass === true;
+    (out.attempts[k] = out.attempts[k] || []).push({ t: iso, score: Number(r.score) || 0, total: Number(r.total) || 0, chat: true, pass: pass,
+      marks: r.marks || [], qids: [], wrong: [], keys: r.wrong_keys || [] });
+    if (pass && (!out.passed[k] || iso < out.passed[k])) out.passed[k] = iso;
+  }
+  return out;
+}
+function state_() { return mergeState_(readJson_(STATE_FILE) || {}, chatState_()); }
+// 新しいチャットの結果があれば state.json と summary.json を書き直す（10分おきの読み上げのついで）
+function syncChat_() {
+  const chat = chatState_();
+  const n = Object.keys(chat.attempts).reduce(function (a, k) { return a + chat.attempts[k].length; }, 0);
+  if (!n) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return;
+  try {
+    const st = readJson_(STATE_FILE) || {}, merged = mergeState_(st, chat);
+    const cnt = function (x) { return Object.keys(x.attempts || {}).reduce(function (a, k) { return a + (x.attempts[k] || []).length; }, 0) + ':' + Object.keys(x.passed || {}).length; };
+    if (cnt(st) === cnt(merged)) return;
+    writeJson_(STATE_FILE, merged);
+    writeJson_(SUMMARY_FILE, summary_(merged));
+  } finally { lock.releaseLock(); }
+}
 function push_(incoming) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const merged = mergeState_(readJson_(STATE_FILE) || {}, incoming);
+    const merged = mergeState_(state_(), incoming);
     writeJson_(STATE_FILE, merged);
     writeJson_(SUMMARY_FILE, summary_(merged));
     return { ok: true, state: merged };
@@ -250,7 +288,7 @@ function summary_(st) {
   const attempts = {};   // まだ合格していない段階の、最近5回（金曜の定期実行が「今の段階」を自分で決めるので、1つに絞らない）
   Object.keys(st.attempts || {}).forEach(function (k) {
     (st.attempts[k] || []).forEach(function (a) { if (new Date(a.t).getTime() >= week) weekAttempts++; if (a.t > lastAttempt) lastAttempt = a.t; });
-    if (!(st.passed || {})[k]) attempts[k] = st.attempts[k].slice(-5).map(function (a) { return { t: a.t, score: a.score, wrong: a.wrong, wrong_keys: a.keys }; });
+    if (!(st.passed || {})[k]) attempts[k] = st.attempts[k].slice(-5).map(function (a) { return { t: a.t, score: a.score, wrong: a.wrong, wrong_keys: a.keys, chat: a.chat, pass: a.pass, total: a.total }; });
   });
   return { updated: now.toISOString(), current: cur, passed: passed, open: openKeys, built: Object.keys(built).sort(),
            attempts: attempts, last_attempt: lastAttempt,

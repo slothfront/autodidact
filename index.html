@@ -77,6 +77,7 @@ audio { width: 100%; margin-top: 6px; }
 .res .mk.o { color: var(--blue); } .res .mk.x { color: var(--ng); }
 .res .ex { font-size: 14px; color: var(--mute); margin-top: 4px; }
 .hist { font-size: 13px; color: var(--mute); }
+.phrase { font-size: 18px; font-weight: 700; background: var(--blue-soft); border-radius: 10px; padding: 10px 14px; margin-top: 8px; user-select: all; }
 .key input { width: 100%; font: inherit; font-size: 18px; padding: 12px; border: 1.5px solid var(--line); border-radius: 10px; margin: 10px 0; }
 .err { color: var(--ng); font-size: 14px; margin-top: 6px; }
 .sync { font-size: 12px; color: var(--mute); text-align: center; margin-top: 18px; }
@@ -92,6 +93,11 @@ audio { width: 100%; margin-top: 6px; }
   const GAS_URL = window.GAS_URL || '';
   const KEY_STORE = 'ad.key', STATE_STORE = 'ad.state', DATA_STORE = 'ad.data';
   const TEST_SIZE = 10, PASS = 8, REVIEW_PER_STAGE = 5, REVIEW_MAX = 10;
+  // 第2段階からは、合否をClaudeとのチャット（口頭試問）で決める（2026-12-07 本人「選択肢じゃ理解度確かめられない」→T1・K1・S2）。
+  // Claude が Drive に置いた結果を GAS が取り込み、記録（S.passed・S.attempts）に入る。選択問題は練習と復習に使う
+  const CHAT_FROM = 2;
+  const isChat = k => Number(String(k).slice(1)) >= CHAT_FROM;
+  const chatPhrase = n => 'AUTODIDACTのテスト 第' + n + '段階';
   const IV = [1, 3, 7, 16, 35, 80, 180];   // 復習の間隔（日）
   const app = document.getElementById('app');
   const $ = s => app.querySelector(s);
@@ -175,7 +181,7 @@ audio { width: 100%; margin-top: 6px; }
         if (r.error === 'key') throw new Error('key');
         if (!r.ok) return;
         D = { field: r.field, plan: r.plan || [], stages: r.stages || [], start: r.start, openHour: r.openHour, at: r.at };
-        save(DATA_STORE, D); save(STATE_STORE, S); sync.at = new Date(); sync.err = '';
+        ensureReview(); save(DATA_STORE, D); save(STATE_STORE, S); sync.at = new Date(); sync.err = '';
       }).then(push).catch(e => { if (String(e.message) === 'key') { try { localStorage.removeItem(KEY_STORE); } catch (x) {} keyErr = '合言葉が合っていません。'; } else sync.err = 'offline'; })
       .then(() => { sync.loading = false; if (!test) render(); prefetch(); });
   }
@@ -233,7 +239,7 @@ audio { width: 100%; margin-top: 6px; }
     if (view === 'doc' && stage(arg)) return renderDoc(arg);
     if (view === 'test' && test) return renderTest();
     if (view === 'result' && test) return renderResult();
-    if (view === 'review' && test) return renderTest();
+    if ((view === 'review' || view === 'practice') && test) return renderTest();
     return renderHome();
   }
   function go(h, replace) { if (replace) history.replaceState(null, '', '#' + h); else history.pushState(null, '', '#' + h); render(); window.scrollTo(0, 0); }
@@ -275,12 +281,27 @@ audio { width: 100%; margin-top: 6px; }
     const passed = S.passed[s.key], can = canTake(s.key), att = S.attempts[s.key] || [];
     let h = '<div class="card"><div class="no">' + s.n + '</div><div class="ttl">' + esc(s.title) + '</div><div class="sec">' + esc(srcLine(s)) + '</div>';
     if (onHome) h += '<div class="row"><button class="btn" data-go="stage/' + s.key + '">聞く・資料を読む</button></div>';
-    h += '<div class="row"><button class="btn go" data-act="test" data-k="' + s.key + '"' + (can ? '' : ' disabled') + '>' + (passed ? 'もう一度テストを受ける（10問）' : '確認テストを受ける（10問）') + '</button></div>';
-    if (passed) h += '<div class="note">合格しました（' + md(passed) + '）。' + (stage(nextKey(s.key)) ? '次の段階は ' + md(nextMorning(new Date(passed)).toISOString()) + ' の朝に開きます。' : '') + '</div>';
-    else if (!can) h += '<div class="note">今日はもう受けました。明日、別の10問で受け直せます。間違えたところを資料で確かめておきましょう。</div>';
-    else h += '<div class="note">' + PASS + '問以上で合格。合格した次の朝に、次の段階が開きます。</div>';
-    if (att.length) h += '<div class="hist">これまで：' + att.map(a => md(a.t) + ' ' + a.score + '点').join('、') + '</div>';
+    if (isChat(s.key)) h += chatBlock(s, passed, can);
+    else {
+      h += '<div class="row"><button class="btn go" data-act="test" data-k="' + s.key + '"' + (can ? '' : ' disabled') + '>' + (passed ? 'もう一度テストを受ける（10問）' : '確認テストを受ける（10問）') + '</button></div>';
+      if (passed) h += '<div class="note">合格しました（' + md(passed) + '）。' + (stage(nextKey(s.key)) ? '次の段階は ' + md(nextMorning(new Date(passed)).toISOString()) + ' の朝に開きます。' : '') + '</div>';
+      else if (!can) h += '<div class="note">今日はもう受けました。明日、別の10問で受け直せます。間違えたところを資料で確かめておきましょう。</div>';
+      else h += '<div class="note">' + PASS + '問以上で合格。合格した次の朝に、次の段階が開きます。</div>';
+    }
+    if (att.length) h += '<div class="hist">これまで：' + att.map(a => md(a.t) + ' ' + (a.chat ? (a.pass ? '合格' : '不合格') + '（チャット）' : a.score + '点')).join('、') + '</div>';
     return h + '</div>';
+  }
+  function chatBlock(s, passed, can) {   // 第2段階から：テストはチャットで
+    let h = '';
+    if (passed) h += '<div class="note">合格しました（' + md(passed) + '）。' + (stage(nextKey(s.key)) ? '次の段階は ' + md(nextMorning(new Date(passed)).toISOString()) + ' の朝に開きます。' : '') + '</div>';
+    else if (!can) h += '<div class="note">今日はもう受けました。明日もう一度受けられます。言えなかったところを資料で確かめておきましょう。</div>';
+    else h += '<div class="ttl" style="font-size:17px;margin-top:10px">テストはClaudeとのチャットで</div>' +
+      '<div class="note">要点ごとに、自分の言葉で説明します（計算の段階は答えと考え方も）。資料を閉じてから、Claudeでsub-brainを開き、こう話しかけてください。</div>' +
+      '<div class="phrase">' + esc(chatPhrase(s.n)) + '</div>' +
+      '<div class="row"><button class="btn go" data-act="copy" data-t="' + esc(chatPhrase(s.n)) + '">この言い方をコピー</button></div>' +
+      '<div class="note">合格すると、次の朝5時に次の段階が開きます。記録は10分ほどでここに届きます（上から下へ引っぱると読み込み直します）。</div>';
+    h += '<div class="row"><button class="btn" data-act="practice" data-k="' + s.key + '">練習問題（10問・記録に残らない）</button></div>';
+    return h;
   }
   function renderStage(k) {
     const s = stage(k);
@@ -294,7 +315,8 @@ audio { width: 100%; margin-top: 6px; }
   function renderDoc(k) {
     const s = stage(k);
     app.innerHTML = '<button class="back" data-act="back">← 第' + s.n + '段階へ</button><div class="card doc"><div class="ttl">第' + s.n + '段階 ' + esc(s.title) + '</div>' + s.doc_html + '</div>' +
-      '<div class="row"><button class="btn go" data-act="test" data-k="' + k + '"' + (canTake(k) ? '' : ' disabled') + '>確認テストを受ける（10問）</button></div>';
+      (isChat(k) ? '<div class="row"><button class="btn go" data-go="stage/' + k + '">テストの受け方へ</button></div>'
+        : '<div class="row"><button class="btn go" data-act="test" data-k="' + k + '"' + (canTake(k) ? '' : ' disabled') + '>確認テストを受ける（10問）</button></div>');
     app.querySelectorAll('img[data-fig]').forEach(im => {   // 資料の中の絵：DriveのURLを入れる。無い・読めないときは枠ごと隠す
       const u = (s.figUrls || {})[im.dataset.fig], fig = im.closest('figure');
       if (!u) { fig.style.display = 'none'; return; }
@@ -304,9 +326,9 @@ audio { width: 100%; margin-top: 6px; }
   }
   function renderTest() {
     const q = test.qs[test.i], n = test.qs.length, a = test.ans[test.i];
-    const review = test.mode === 'review', shown = review && test.shown;
+    const review = test.mode !== 'test', shown = review && test.shown;
     let h = '<button class="back" data-act="quit">やめる</button><div class="bar"><i style="width:' + (test.i / n * 100) + '%"></i></div>' +
-      '<div class="note">' + (review ? '復習' : '第' + Number(test.key.slice(1)) + '段階の確認テスト') + '　' + (test.i + 1) + ' / ' + n + '</div>' +
+      '<div class="note">' + (test.mode === 'practice' ? '第' + Number(test.key.slice(1)) + '段階の練習' : review ? '復習' : '第' + Number(test.key.slice(1)) + '段階の確認テスト') + '　' + (test.i + 1) + ' / ' + n + '</div>' +
       '<div class="card"><div class="q">' + esc(q.q) + '</div>';
     if (q.type === 'choice') h += q.opts.map((o, i) => {
       let c = a === o ? ' on' : '';
@@ -316,7 +338,7 @@ audio { width: 100%; margin-top: 6px; }
     else h += '<div class="num"><input id="ans" inputmode="decimal" autocomplete="off" value="' + esc(a || '') + '" aria-label="答えの数"' + (shown ? ' disabled' : '') + '><span>' + esc(q.unit || '') + '</span></div><div class="note">数だけを入れてください（全角でも、単位をつけても大丈夫です）。</div>';
     if (shown) h += '<div class="res"><span class="mk ' + (correct(q, a) ? 'o">○ 正解' : 'x">× 正解は「' + esc(q.answer) + (q.unit ? ' ' + esc(q.unit) : '') + '」') + '</span><div class="ex">' + esc(q.note) + '</div>' +
       (!correct(q, a) && stage(q.stage) ? '<div class="note"><a href="#doc/' + q.stage + '">第' + Number(q.stage.slice(1)) + '段階の資料に戻る</a></div>' : '') + '</div>';
-    h += '</div><div class="row">' + (review && !shown ? '<button class="btn go" data-act="check">答え合わせ</button>' : '<button class="btn go" data-act="next">' + (test.i + 1 < n ? '次の問題へ' : (review ? '復習を終える' : '採点する')) + '</button>') + '</div>';
+    h += '</div><div class="row">' + (review && !shown ? '<button class="btn go" data-act="check">答え合わせ</button>' : '<button class="btn go" data-act="next">' + (test.i + 1 < n ? '次の問題へ' : (test.mode === 'practice' ? '練習を終える' : review ? '復習を終える' : '採点する')) + '</button>') + '</div>';
     app.innerHTML = h;
     const inp = $('#ans'); if (inp && !shown) inp.addEventListener('input', () => { test.ans[test.i] = inp.value; });
   }
@@ -355,6 +377,16 @@ audio { width: 100%; margin-top: 6px; }
     test.result = { score: score, t: t };
     queuePush();
   }
+  // チャットで合格した段階は、アプリの finishTest を通らないので、ここで選択問題を復習へ入れる（言えなかった要点の問題を先に）
+  function ensureReview() {
+    Object.keys(S.passed).forEach(k => {
+      const s = stage(k);
+      if (!s || !s.questions || Object.keys(S.review).some(id => S.review[id].stage === k)) return;
+      const weak = new Set([].concat.apply([], (S.attempts[k] || []).map(a => a.keys || [])));
+      shuffle(s.questions).sort((a, b) => (weak.has(b.key) ? 1 : 0) - (weak.has(a.key) ? 1 : 0)).slice(0, REVIEW_PER_STAGE)
+        .forEach(q => { S.review[q.id] = { stage: k, due: addDays(IV[0]), iv: 0, t: new Date().toISOString() }; });
+    });
+  }
   function reviewAnswer(q, ok) {
     const r = S.review[q.id] || { stage: q.stage, iv: 0 };
     const iv = ok ? Math.min((r.iv || 0) + 1, IV.length - 1) : 0;
@@ -372,23 +404,25 @@ audio { width: 100%; margin-top: 6px; }
     if (act === 'back') { if (history.length > 1) history.back(); else go('', true); return; }
     if (act === 'home') { test = null; return go('', true); }
     if (act === 'test') { const s = stage(b.dataset.k); if (!s || !canTake(s.key)) return; test = { key: s.key, qs: pickTest(s), i: 0, ans: [], mode: 'test' }; return go('test/' + s.key); }
+    if (act === 'practice') { const s = stage(b.dataset.k); if (!s) return; test = { key: s.key, qs: pickTest(s), i: 0, ans: [], mode: 'practice', shown: false }; return go('practice/' + s.key); }
+    if (act === 'copy') { const t = b.dataset.t; const done = () => { b.textContent = 'コピーしました'; }; if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, () => prompt('コピーしてください', t)); else prompt('コピーしてください', t); return; }
     if (act === 'review') { const qs = dueReview(); if (!qs.length) return; test = { key: 'review', qs: qs, i: 0, ans: [], mode: 'review', shown: false }; return go('review'); }
     if (act === 'quit') { if (test && test.mode === 'test' && !confirm('テストをやめますか？（記録には残りません）')) return; test = null; return go('', true); }
     if (act === 'pick') { const q = test.qs[test.i]; test.ans[test.i] = q.opts[Number(b.dataset.i)]; return renderTest(); }
-    if (act === 'check') { const q = test.qs[test.i]; if (q.type === 'number') test.ans[test.i] = ($('#ans') || {}).value; if (test.ans[test.i] == null || test.ans[test.i] === '') return; test.shown = true; reviewAnswer(q, correct(q, test.ans[test.i])); return renderTest(); }
+    if (act === 'check') { const q = test.qs[test.i]; if (q.type === 'number') test.ans[test.i] = ($('#ans') || {}).value; if (test.ans[test.i] == null || test.ans[test.i] === '') return; test.shown = true; if (test.mode === 'review') reviewAnswer(q, correct(q, test.ans[test.i])); return renderTest(); }
     if (act === 'next') {
       const q = test.qs[test.i];
       if (q.type === 'number' && $('#ans')) test.ans[test.i] = $('#ans').value;
       if (test.mode === 'test' && (test.ans[test.i] == null || test.ans[test.i] === '')) return;
       if (test.i + 1 < test.qs.length) { test.i++; test.shown = false; renderTest(); window.scrollTo(0, 0); return; }
-      if (test.mode === 'review') { test = null; return go('', true); }
+      if (test.mode !== 'test') { test = null; return go('', true); }
       finishTest(); return go('result/' + test.key, true);
     }
   });
   // 戻る（端末の戻る）：画面は # で持つので、戻ると1つ前の画面。テストの途中は確認する
   window.addEventListener('popstate', () => {
     const v = location.hash.replace(/^#/, '').split('/')[0];
-    if (test && v !== 'test' && v !== 'review' && v !== 'result') {
+    if (test && v !== 'test' && v !== 'review' && v !== 'practice' && v !== 'result') {
       if (test.mode === 'test' && !test.result && !confirm('テストをやめますか？（記録には残りません）')) { history.forward(); return; }
       test = null;
     }
@@ -440,6 +474,7 @@ audio { width: 100%; margin-top: 6px; }
   }
 
   if (location.hash && !/^#(stage|doc)\//.test(location.hash)) history.replaceState(null, '', location.pathname);
+  ensureReview();
   render();
   refresh();
   window.__ad = { state: () => S, data: () => D, current: current, isOpen: isOpen, opensAt: opensAt };   // 動作確認用
