@@ -1,4 +1,4 @@
-/** AUTODIDACT の本体 v15（2026-12-07・物理を足した＝科目ごとに第1段階の開く時刻（STARTS・物理は12/10 21:00）と計画（plan_P.json）・アプリへは plans と starts も渡す・金曜のまとめに科目ごとの current_by／last_attempt_by／week_attempts_by・読み上げは開く時刻が早い段階から＝化学と物理で1日の回数を分け合う）／v14（2026-12-07・チャットのテストの結果（Drive の chat_C002_YYYYMMDD_HHMM.json）を記録に取り込む＝第2段階からはClaudeが説明させて採点し、合格で次の朝に次の段階が開く。10分おきの読み上げのついでに取り込んでまとめも書き直す）／v13（2026-12-06・読み上げを gemini-3.8-flash-tts へ（2.5のプレビューは12/18に終わる・無料枠の1日10回はモデルごと）＝返ってくるWAVの頭を外してつなぐ・指示文は付けない（3.8は指示文まで読む）・＜間＞の間の長い段落は MAX_CHARS 字までにまとめる・1回にかかった秒を記録／v12 最後の429の中身を消さずに残す（ad_last_429）／v11 読み上げの間を25秒空ける＝1分3回の上限対策・1分の上限なら3分だけ休む／v10 429のときにどの上限か（quotaId）を記録／v9 読み上げは朝ニュースの4:20〜7:00だけ避けて、夜も読む＝夜22:00〜4:20はほかのGASが読まない／v8 読み上げの状態を記録して確かめ窓口に出す／v7 共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
+/** AUTODIDACT の本体 v16（2026-12-07・開く時刻に音声ができていなければ1日ずつ延ばす＝ad_delay・確かめ窓口に delay）／v15（2026-12-07・物理を足した＝科目ごとに第1段階の開く時刻（STARTS・物理は12/10 21:00）と計画（plan_P.json）・アプリへは plans と starts も渡す・金曜のまとめに科目ごとの current_by／last_attempt_by／week_attempts_by・読み上げは開く時刻が早い段階から＝化学と物理で1日の回数を分け合う）／v14（2026-12-07・チャットのテストの結果（Drive の chat_C002_YYYYMMDD_HHMM.json）を記録に取り込む＝第2段階からはClaudeが説明させて採点し、合格で次の朝に次の段階が開く。10分おきの読み上げのついでに取り込んでまとめも書き直す）／v13（2026-12-06・読み上げを gemini-3.8-flash-tts へ（2.5のプレビューは12/18に終わる・無料枠の1日10回はモデルごと）＝返ってくるWAVの頭を外してつなぐ・指示文は付けない（3.8は指示文まで読む）・＜間＞の間の長い段落は MAX_CHARS 字までにまとめる・1回にかかった秒を記録／v12 最後の429の中身を消さずに残す（ad_last_429）／v11 読み上げの間を25秒空ける＝1分3回の上限対策・1分の上限なら3分だけ休む／v10 429のときにどの上限か（quotaId）を記録／v9 読み上げは朝ニュースの4:20〜7:00だけ避けて、夜も読む＝夜22:00〜4:20はほかのGASが読まない／v8 読み上げの状態を記録して確かめ窓口に出す／v7 共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
  *  - アプリの受け口（doPost）：data＝段階のデータ／pull・push＝記録（テストの結果・合格・復習）
  *  - 番組（doGet）＝RSS。**開いた段階の音声だけ**を出す
  *  - 読み上げ（ttsJob・10分おき）：Drive「ポッドキャスト/AUTODIDACT」の 原稿_C001.txt などを Gemini TTS で audio_C001.wav に（作り置き）
@@ -28,7 +28,7 @@ const BLOCKS_PER_RUN = 3;
 const GAP_SEC = 0.6, PAUSE_SEC = 4;
 const TTS_MODEL = 'gemini-3.8-flash-tts';   // スクリプトプロパティ ad_tts_model があればそちら（戻す＝gemini-2.5-flash-preview-tts。12/18まで）
 const MAX_CHARS = 1500;                      // 1回に読ませる字数の上限（＜間＞の区切りの中を段落でまとめる。約4〜5分）。時間切れが出たら半分にする（ad_max_chars）
-const VERSION_TAG = 'v15';
+const VERSION_TAG = 'v16';
 
 // ---------- 入口 ----------
 function setup() {
@@ -71,12 +71,12 @@ function doPost(e) {
 }
 
 // 番組（RSS）：開いた段階の音声だけ
-const VERSION = 'v15';
+const VERSION = 'v16';
 function doGet(e) {
   if (e && e.parameter && e.parameter.info) {   // 確かめ窓口：版・第1段階の時刻・段階ごとの開く時刻だけ（合言葉なし・中身は出さない）
     try {
       const d = data_(null), pp = PropertiesService.getScriptProperties(), today = Utilities.formatDate(new Date(), TZ, 'yyyyMMdd');
-      const tts = { triggers: ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); }), key: !!pp.getProperty('GEMINI_API_KEY'),
+      const tts = { delay: JSON.parse(pp.getProperty('ad_delay') || '{}'), triggers: ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); }), key: !!pp.getProperty('GEMINI_API_KEY'),
         used_today: Number(pp.getProperty('ad_tts_' + today) || 0), done: JSON.parse(pp.getProperty('ad_done') || '[]'),
         scripts: scripts_().map(function (s) { return s.key + ':' + JSON.parse(pp.getProperty('ad_blk_' + s.key) || '[]').length + '/' + splitBlocks_(s.file.getBlob().getDataAsString('UTF-8')).length; }),
         last_run: pp.getProperty('ad_last_run') || '', last_status: pp.getProperty('ad_last_status') || '', last_err: pp.getProperty('ad_last_err') || '', last_429: pp.getProperty('ad_last_429') || '', wait_429_until: pp.getProperty('ad_wait_until') || '', model: model_(), max_chars: maxChars_(), last_ms: pp.getProperty('ad_last_ms') || '' };
@@ -180,6 +180,27 @@ function openTimes_(st, built) {
   });
   // 補足の原稿が音声より先に置かれたとき用（原稿の置かれた時刻）
   Object.keys(supp).forEach(function (k) { if (!opens[k] && opens[supp[k].stage]) opens[k] = nextMorning_(new Date(supp[k].placed)); });
+  return postpone_(opens);
+}
+// v16：開く時刻に音声ができていなければ、1日ずつ延ばす（本人「無料枠に収まらなさそうだったら翌日に延期して」2026-12-07）。
+// 延ばした時刻は ad_delay に覚える（あとで音声ができても、もとの時刻にさかのぼって開かず、延ばした時刻に開く）。原稿の無いものは延ばさない
+function postpone_(opens) {
+  const p = PropertiesService.getScriptProperties(), now = new Date();
+  const done = JSON.parse(p.getProperty('ad_done') || '[]'), delay = JSON.parse(p.getProperty('ad_delay') || '{}');
+  var scripted = null, changed = false;
+  Object.keys(opens).forEach(function (k) {
+    var t = opens[k];
+    if (delay[k] && new Date(delay[k]) > t) t = new Date(delay[k]);
+    if (t <= now && done.indexOf(k) < 0) {
+      if (!scripted) { scripted = {}; scripts_().forEach(function (s) { scripted[s.key] = 1; }); }
+      if (scripted[k]) {
+        while (t <= now) t = new Date(t.getTime() + 86400000);
+        delay[k] = t.toISOString(); changed = true;
+      }
+    }
+    opens[k] = t;
+  });
+  if (changed) p.setProperty('ad_delay', JSON.stringify(delay));
   return opens;
 }
 
