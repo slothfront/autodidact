@@ -306,13 +306,14 @@ body.playing { padding-bottom: 132px; }
     if (c) { try { await c.put(url, new Response(blob, { headers: { 'Content-Type': 'audio/wav' } })); } catch (e) { /* 端末の空きが無いときは取っておかない */ } }
     return blob;
   }
-  function latestAudio() {   // 各科目の、開いている中でいちばん新しい段階の、いちばん新しい音声（補足があれば補足）
-    const out = {};
+  const KEEP_PER_SUBJ = 2;   // 2026-12-11 本人「それぞれ2つ残そう端末に」＝各科目の新しい音声を2つ
+  function latestAudio() {   // 各科目の、開いている段階の音声を新しい順に KEEP_PER_SUBJ 個（同じ段階なら補足が新しい）
+    const by = {};
     D.stages.filter(s => isOpen(s.key) && s.audio && s.audio.length).forEach(s => {
-      const f = s.key.charAt(0);
-      if (!out[f] || Number(s.key.slice(1)) > Number(out[f].key.slice(1))) out[f] = { key: s.key, a: s.audio[s.audio.length - 1] };
+      const f = s.key.charAt(0), n = Number(s.key.slice(1));
+      s.audio.forEach((a, i) => (by[f] = by[f] || []).push({ a: a, o: n * 100 + i }));
     });
-    return Object.keys(out).map(f => out[f].a);
+    return Object.keys(by).reduce((out, f) => out.concat(by[f].sort((x, y) => y.o - x.o).slice(0, KEEP_PER_SUBJ).map(x => x.a)), []);
   }
   let prefetching = false;
   async function prefetchLatest() {   // ネットにつながっていて、モバイル回線でなければ、最新の音声を取り込んでおく。古いものは捨てる（今鳴らしている分は残す）
@@ -507,7 +508,7 @@ body.playing { padding-bottom: 132px; }
     let h = '<button class="back" data-act="back">← 一覧へ</button>';
     h += stageCard(s, false);
     h += '<div class="card"><div class="ttl" style="font-size:17px">聞く</div>' + (s.audio && s.audio.length ? s.audio.map(a => '<div class="pl"><button class="btn go" data-act="play" data-k="' + esc(a.key || s.key) + '" data-u="' + esc(a.url) + '" data-t="' + esc(a.title) + '">' + (P.key === (a.key || s.key) && !P.a.paused ? '再生中' : '▶ 聞く') + '</button><div class="note">' + esc(a.title) + (a.dur ? '（' + Math.round(a.dur / 60) + '分）' : '') + '</div></div>').join('') +
-      '<div class="note">音声は端末に取り込んでから鳴らします（各科目の最新の段階は、Wi-Fiのときに先に取り込んでおくので、ネットが無くても聞けます）。画面の下の再生バーは、資料を読んでいる間も止まりません。</div>' +
+      '<div class="note">音声は端末に取り込んでから鳴らします（化学・物理それぞれの新しい音声2つは、Wi-Fiのときに先に取り込んでおくので、ネットが無くても聞けます）。画面の下の再生バーは、資料を読んでいる間も止まりません。</div>' +
       '<div class="alt">うまく再生できないとき：' + s.audio.map(a => '<a href="' + esc(driveView(a.url)) + '" target="_blank" rel="noopener">' + esc(a.title) + ' をDriveで開く</a>').join('・') + '</div>' : '<div class="note">音声はまだできていません。できると番組とここに出ます。</div>') + '</div>';
     h += '<div class="card"><div class="ttl" style="font-size:17px">資料</div>' + (s.imgUrl ? '<div class="pic"><img src="' + esc(s.imgUrl) + '" alt="" onerror="this.parentNode.style.display=\'none\'">' + (s.credit ? '<div class="cr">' + esc(s.credit) + '</div>' : '') + '</div>' : '') +
       '<div class="row"><button class="btn go" data-go="doc/' + k + '">資料を読む</button>' + (s.pdfUrl ? '<a class="btn" href="' + esc(s.pdfUrl) + '" target="_blank" rel="noopener">PDFを開く</a>' : '') + '</div></div>';
