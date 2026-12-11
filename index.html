@@ -93,10 +93,35 @@ audio { width: 100%; margin-top: 6px; }
 .tab.on { background: var(--ink); color: #fff; }
 .sync { font-size: 12px; color: var(--mute); text-align: center; margin-top: 18px; }
 @media (prefers-reduced-motion: no-preference) { .bar i { transition: width .25s; } }
+/* 下の再生バー（画面を移っても止まらない） */
+body.playing { padding-bottom: 132px; }
+.player { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--ink); color: #fff; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); display: none; box-shadow: 0 -4px 14px rgba(0,0,0,.18); }
+.player.on { display: block; }
+.player .pt { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.player .pr { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.player button { border: 0; border-radius: 10px; background: rgba(255,255,255,.14); color: #fff; font-weight: 700; font-size: 14px; padding: 9px 10px; min-width: 52px; }
+.player button.pp { background: var(--blue); min-width: 64px; font-size: 16px; }
+.player input[type=range] { display: block; width: 100%; margin: 8px 0 0; accent-color: var(--yellow); }
+.player .tm { font-size: 11px; opacity: .85; font-variant-numeric: tabular-nums; margin-top: 2px; display: flex; justify-content: space-between; }
+.player .er { font-size: 12px; margin-top: 4px; color: var(--yellow); }
+.player .er a { color: #fff; }
+.pl { display: flex; align-items: center; gap: 10px; margin: 6px 0 10px; }
+.pl .btn { flex: none; min-width: 120px; }
+.pl .note { margin: 0; flex: 1; }
+.alt { font-size: 12px; color: var(--mute); }
+.alt a { color: var(--blue); }
 </style>
 </head>
 <body>
 <div class="app" id="app"></div>
+<div class="player" id="player" aria-label="再生">
+  <div class="pt" id="pl-t"></div>
+  <div class="pr"><button id="pl-b" aria-label="15秒もどる">−15</button><button class="pp" id="pl-p" aria-label="再生／一時停止">▶</button><button id="pl-f" aria-label="15秒すすむ">＋15</button><button id="pl-x" aria-label="閉じる">×</button></div>
+  <input type="range" id="pl-r" min="0" max="1000" value="0" aria-label="再生位置">
+  <div class="tm"><span id="pl-c">0:00</span><span id="pl-d">--:--</span></div>
+  <div class="er" id="pl-e" hidden></div>
+  <audio id="pl-a" preload="metadata"></audio>
+</div>
 <script src="./config.js"></script>
 <script>
 (function () {
@@ -249,6 +274,73 @@ audio { width: 100%; margin-top: 6px; }
     return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + n) - 9 * 3600000).toISOString();
   }
 
+  // ---------- 再生バー（2026-12-11 本人「聞きながら資料見ることもできるのかな？」） ----------
+  // 音声は #app の外の1つの <audio> で鳴らす＝画面を移っても止まらない。位置は段階ごとに覚えて続きから
+  const POS_STORE = 'ad.pos';
+  const P = { a: document.getElementById('pl-a'), key: '', title: '', pos: load(POS_STORE, {}) };
+  const pel = id => document.getElementById(id);
+  const fileId = u => ((/[?&]id=([\w-]+)/.exec(u || '') || /\/d\/([\w-]+)/.exec(u || '') || [])[1] || '');
+  // drive.google.com/uc は一度 drive.usercontent へ飛ぶ。端末のブラウザによってはこの飛び先で音声が止まるので、はじめから飛び先を使う
+  const directUrl = u => fileId(u) ? 'https://drive.usercontent.google.com/download?id=' + fileId(u) + '&export=download' : u;
+  const driveView = u => fileId(u) ? 'https://drive.google.com/file/d/' + fileId(u) + '/view' : u;
+  const mmss = t => { t = Math.max(0, Math.floor(t || 0)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = ('0' + t % 60).slice(-2); return h ? h + ':' + ('0' + m).slice(-2) + ':' + x : m + ':' + x; };
+  function playTrack(k, url, title) {
+    const a = P.a, er = pel('pl-e');
+    if (P.key === k) { a.paused ? a.play().catch(playErr) : a.pause(); return; }
+    savePos();
+    P.key = k; P.title = title; P.url = url; P.tried = false;
+    er.hidden = true;
+    a.src = directUrl(url);
+    const at = P.pos[k] || 0;
+    if (at > 5) a.addEventListener('loadedmetadata', function once() { a.removeEventListener('loadedmetadata', once); if (at < (a.duration || 0) - 10) a.currentTime = at; });
+    pel('pl-t').textContent = title; pel('player').classList.add('on'); document.body.classList.add('playing');
+    a.play().catch(playErr);
+    if ('mediaSession' in navigator) {
+      try { navigator.mediaSession.metadata = new MediaMetadata({ title: title, artist: 'AUTODIDACT', artwork: [{ src: './icons/icon-192-v2.png', sizes: '192x192', type: 'image/png' }] }); } catch (x) {}
+    }
+  }
+  function playErr(e) { if (e && e.name === 'NotAllowedError') return; showErr(); }
+  function showErr() {
+    const a = P.a;
+    if (!P.tried && P.url && a.src !== P.url) { P.tried = true; a.src = P.url; a.play().catch(() => {}); return; }   // 飛び先でだめなら元のURLで
+    const er = pel('pl-e'); er.hidden = false;
+    er.innerHTML = '再生できませんでした。<a href="' + esc(driveView(P.url)) + '" target="_blank" rel="noopener">Driveで開いて聞く</a>（ネットにつながっているかも確かめてください）';
+    pel('pl-p').textContent = '▶'; syncBtns();
+  }
+  function syncBtns() {   // 「▶ 聞く／再生中」の表示を今の状態に合わせる
+    app.querySelectorAll('[data-act=play]').forEach(b => { if (b.textContent !== '▶ 聞きながら読む') b.textContent = (b.dataset.k === P.key && !P.a.paused) ? '再生中' : '▶ 聞く'; });
+  }
+  function savePos() { if (P.key && P.a.currentTime > 0) { P.pos[P.key] = Math.floor(P.a.currentTime); save(POS_STORE, P.pos); } }
+  (function wirePlayer() {
+    const a = P.a, r = pel('pl-r'); let drag = false, last = 0;
+    const seek = d => { a.currentTime = Math.max(0, Math.min((a.duration || 0) - 1, a.currentTime + d)); };
+    pel('pl-p').onclick = () => { if (!a.src) return; a.paused ? a.play().catch(playErr) : a.pause(); };
+    pel('pl-b').onclick = () => seek(-15);
+    pel('pl-f').onclick = () => seek(15);
+    pel('pl-x').onclick = () => { a.pause(); savePos(); a.removeAttribute('src'); a.load(); P.key = ''; pel('player').classList.remove('on'); document.body.classList.remove('playing'); render(); };
+    r.oninput = () => { drag = true; if (a.duration) pel('pl-c').textContent = mmss(a.duration * r.value / 1000); };
+    r.onchange = () => { if (a.duration) a.currentTime = a.duration * r.value / 1000; drag = false; };
+    a.addEventListener('timeupdate', () => {
+      if (!drag && a.duration) r.value = Math.round(a.currentTime / a.duration * 1000);
+      if (!drag) pel('pl-c').textContent = mmss(a.currentTime);
+      if (Date.now() - last > 5000) { last = Date.now(); savePos(); }
+    });
+    a.addEventListener('loadedmetadata', () => { pel('pl-d').textContent = mmss(a.duration); pel('pl-e').hidden = true; });
+    a.addEventListener('play', () => { pel('pl-p').textContent = '❚❚'; syncBtns(); });
+    a.addEventListener('pause', () => { pel('pl-p').textContent = '▶'; savePos(); syncBtns(); });
+    a.addEventListener('ended', () => { if (P.key) { delete P.pos[P.key]; save(POS_STORE, P.pos); } pel('pl-p').textContent = '▶'; });
+    a.addEventListener('error', () => { if (a.getAttribute('src')) showErr(); });
+    if ('mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.setActionHandler('play', () => a.play());
+        navigator.mediaSession.setActionHandler('pause', () => a.pause());
+        navigator.mediaSession.setActionHandler('seekbackward', () => seek(-15));
+        navigator.mediaSession.setActionHandler('seekforward', () => seek(15));
+      } catch (x) {}
+    }
+    window.addEventListener('pagehide', savePos);
+  })();
+
   // ---------- 画面 ----------
   let keyErr = '';
   function render() {
@@ -361,14 +453,19 @@ audio { width: 100%; margin-top: 6px; }
     const s = stage(k);
     let h = '<button class="back" data-act="back">← 一覧へ</button>';
     h += stageCard(s, false);
-    h += '<div class="card"><div class="ttl" style="font-size:17px">聞く</div>' + (s.audio && s.audio.length ? s.audio.map(a => '<div class="note">' + esc(a.title) + '</div><audio controls preload="none" src="' + esc(a.url) + '"></audio>').join('') : '<div class="note">音声はまだできていません。できると番組とここに出ます。</div>') + '</div>';
+    h += '<div class="card"><div class="ttl" style="font-size:17px">聞く</div>' + (s.audio && s.audio.length ? s.audio.map(a => '<div class="pl"><button class="btn go" data-act="play" data-k="' + esc(a.key || s.key) + '" data-u="' + esc(a.url) + '" data-t="' + esc(a.title) + '">' + (P.key === (a.key || s.key) && !P.a.paused ? '再生中' : '▶ 聞く') + '</button><div class="note">' + esc(a.title) + (a.dur ? '（' + Math.round(a.dur / 60) + '分）' : '') + '</div></div>').join('') +
+      '<div class="note">画面の下の再生バーは、資料を読んでいる間も止まりません。画面を消しても続きます。</div>' +
+      '<div class="alt">うまく再生できないとき：' + s.audio.map(a => '<a href="' + esc(driveView(a.url)) + '" target="_blank" rel="noopener">' + esc(a.title) + ' をDriveで開く</a>').join('・') + '</div>' : '<div class="note">音声はまだできていません。できると番組とここに出ます。</div>') + '</div>';
     h += '<div class="card"><div class="ttl" style="font-size:17px">資料</div>' + (s.imgUrl ? '<div class="pic"><img src="' + esc(s.imgUrl) + '" alt="" onerror="this.parentNode.style.display=\'none\'">' + (s.credit ? '<div class="cr">' + esc(s.credit) + '</div>' : '') + '</div>' : '') +
       '<div class="row"><button class="btn go" data-go="doc/' + k + '">資料を読む</button>' + (s.pdfUrl ? '<a class="btn" href="' + esc(s.pdfUrl) + '" target="_blank" rel="noopener">PDFを開く</a>' : '') + '</div></div>';
     app.innerHTML = h;
   }
   function renderDoc(k) {
     const s = stage(k);
-    app.innerHTML = '<button class="back" data-act="back">← 第' + s.n + '段階へ</button><div class="card doc"><div class="ttl">' + esc(fname(k)) + ' 第' + s.n + '段階 ' + esc(s.title) + '</div>' + s.doc_html + '</div>' +
+    const au = (s.audio || [])[0];
+    app.innerHTML = '<button class="back" data-act="back">← 第' + s.n + '段階へ</button>' +
+      (au && P.key !== (au.key || k) ? '<div class="row" style="margin:0 0 12px"><button class="btn go" data-act="play" data-k="' + esc(au.key || k) + '" data-u="' + esc(au.url) + '" data-t="' + esc(au.title) + '">▶ 聞きながら読む</button></div>' : '') +
+      '<div class="card doc"><div class="ttl">' + esc(fname(k)) + ' 第' + s.n + '段階 ' + esc(s.title) + '</div>' + s.doc_html + '</div>' +
       (isChat(k) ? '<div class="row"><button class="btn go" data-go="stage/' + k + '">テストの受け方へ</button></div>'
         : '<div class="row"><button class="btn go" data-act="test" data-k="' + k + '"' + (canTake(k) ? '' : ' disabled') + '>確認テストを受ける（10問）</button></div>');
     app.querySelectorAll('img[data-fig]').forEach(im => {   // 資料の中の絵：DriveのURLを入れる。無い・読めないときは枠ごと隠す
@@ -454,6 +551,7 @@ audio { width: 100%; margin-top: 6px; }
     if (!b || b.disabled) return;
     if (b.dataset.go) return go(b.dataset.go);
     const act = b.dataset.act;
+    if (act === 'play') { playTrack(b.dataset.k, b.dataset.u, b.dataset.t); return render(); }
     if (act === 'peek') { peek = peek === b.dataset.k ? '' : b.dataset.k; return renderHome(); }
     if (act === 'sub') { peek = ''; F = b.dataset.f; save(SUB_STORE, F); return renderHome(); }
     if (act === 'setkey') { const v = $('#k').value.trim(); if (!v) return; try { localStorage.setItem(KEY_STORE, v); } catch (x) {} keyErr = ''; render(); refresh(); return; }
