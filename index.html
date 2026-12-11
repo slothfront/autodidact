@@ -226,7 +226,7 @@ body.playing { padding-bottom: 132px; }
         if (r.error === 'key') throw new Error('key');
         if (!r.ok) return;
         D = { field: r.field, plan: r.plan || [], plans: r.plans || null, stages: r.stages || [], start: r.start, starts: r.starts || null, openHour: r.openHour, at: r.at };
-        ensureReview(); save(DATA_STORE, D); save(STATE_STORE, S); sync.at = new Date(); sync.err = '';
+        ensureReview(); setTimeout(prefetchLatest, 3000); save(DATA_STORE, D); save(STATE_STORE, S); sync.at = new Date(); sync.err = '';
       }).then(push).catch(e => { if (String(e.message) === 'key') { try { localStorage.removeItem(KEY_STORE); } catch (x) {} keyErr = '合言葉が合っていません。'; } else sync.err = 'offline'; })
       .then(() => { sync.loading = false; if (!test) render(); prefetch(); });
   }
@@ -284,25 +284,78 @@ body.playing { padding-bottom: 132px; }
   const directUrl = u => fileId(u) ? 'https://drive.usercontent.google.com/download?id=' + fileId(u) + '&export=download' : u;
   const driveView = u => fileId(u) ? 'https://drive.google.com/file/d/' + fileId(u) + '/view' : u;
   const mmss = t => { t = Math.max(0, Math.floor(t || 0)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = ('0' + t % 60).slice(-2); return h ? h + ':' + ('0' + m).slice(-2) + ':' + x : m + ':' + x; };
-  function playTrack(k, url, title) {
+  // 2026-12-11 本人「最新の音声だけでもちゃんと再生してほしい、Driveならできた」
+  // → <audio> にDriveのURLを直接入れると端末で鳴らなかった。音声ファイルを丸ごと端末（Cache Storage）に取り込み、端末の中から鳴らす。
+  //   Driveの drive.usercontent は誰からでも取り込める作り（Access-Control-Allow-Origin: *）。各科目の最新の段階の音声は先に取り込んでおく
+  const AUD = 'audio-v1';
+  let blobUrl = '';
+  async function audioBlob(url, onProg) {
+    const c = window.caches ? await caches.open(AUD) : null;
+    const hit = c && await c.match(url);
+    if (hit) return hit.blob();
+    const r = await fetch(url, { mode: 'cors', credentials: 'omit' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const total = Number(r.headers.get('Content-Length')) || 0;
+    let blob;
+    if (r.body && r.body.getReader && onProg) {
+      const rd = r.body.getReader(), chunks = []; let got = 0;
+      for (;;) { const x = await rd.read(); if (x.done) break; chunks.push(x.value); got += x.value.length; onProg(total ? got / total : 0, got); }
+      blob = new Blob(chunks, { type: 'audio/wav' });
+    } else blob = new Blob([await r.arrayBuffer()], { type: 'audio/wav' });
+    if (blob.size < 1000) throw new Error('short');
+    if (c) { try { await c.put(url, new Response(blob, { headers: { 'Content-Type': 'audio/wav' } })); } catch (e) { /* 端末の空きが無いときは取っておかない */ } }
+    return blob;
+  }
+  function latestAudio() {   // 各科目の、開いている中でいちばん新しい段階の、いちばん新しい音声（補足があれば補足）
+    const out = {};
+    D.stages.filter(s => isOpen(s.key) && s.audio && s.audio.length).forEach(s => {
+      const f = s.key.charAt(0);
+      if (!out[f] || Number(s.key.slice(1)) > Number(out[f].key.slice(1))) out[f] = { key: s.key, a: s.audio[s.audio.length - 1] };
+    });
+    return Object.keys(out).map(f => out[f].a);
+  }
+  let prefetching = false;
+  async function prefetchLatest() {   // ネットにつながっていて、モバイル回線でなければ、最新の音声を取り込んでおく。古いものは捨てる（今鳴らしている分は残す）
+    if (prefetching || !window.caches || !navigator.onLine) return;
+    const cn = navigator.connection || {};
+    if (cn.saveData || cn.type === 'cellular') return;
+    prefetching = true;
+    try {
+      const want = latestAudio().map(a => directUrl(a.url));
+      const keep = want.concat(P.url ? [directUrl(P.url)] : []);
+      const c = await caches.open(AUD);
+      for (const req of await c.keys()) if (keep.indexOf(req.url) < 0) await c.delete(req);
+      for (const u of want) { try { await audioBlob(u); } catch (e) { /* 次の機会に */ } }
+    } finally { prefetching = false; }
+  }
+  async function playTrack(k, url, title) {
     const a = P.a, er = pel('pl-e');
-    if (P.key === k) { a.paused ? a.play().catch(playErr) : a.pause(); return; }
-    savePos();
-    P.key = k; P.title = title; P.url = url; P.tried = false;
+    if (P.key === k && a.getAttribute('src')) { a.paused ? a.play().catch(playErr) : a.pause(); return; }
+    savePos(); a.pause(); P.on = '';   // P.on＝今 <audio> に入っている音声（位置はこれで覚える）
+    const tok = P.tok = (P.tok || 0) + 1;
+    P.key = k; P.title = title; P.url = url;
     er.hidden = true;
-    a.src = directUrl(url);
-    const at = P.pos[k] || 0;
-    if (at > 5) a.addEventListener('loadedmetadata', function once() { a.removeEventListener('loadedmetadata', once); if (at < (a.duration || 0) - 10) a.currentTime = at; });
     pel('pl-t').textContent = title; pel('player').classList.add('on'); document.body.classList.add('playing');
-    a.play().catch(playErr);
+    pel('pl-d').textContent = '--:--'; pel('pl-c').textContent = '0:00'; pel('pl-r').value = 0;
     if ('mediaSession' in navigator) {
       try { navigator.mediaSession.metadata = new MediaMetadata({ title: title, artist: 'AUTODIDACT', artwork: [{ src: './icons/icon-192-v2.png', sizes: '192x192', type: 'image/png' }] }); } catch (x) {}
     }
+    const msg = t => { if (tok === P.tok) { er.hidden = false; er.textContent = t; } };
+    msg('音声を端末に取り込んでいます…');
+    let blob;
+    try { blob = await audioBlob(directUrl(url), (r, got) => msg('音声を端末に取り込んでいます… ' + (r ? Math.floor(r * 100) + '%' : Math.round(got / 1e6) + 'MB'))); }
+    catch (e) { if (tok === P.tok) showErr(); return; }
+    if (tok !== P.tok) return;   // 待っている間に別の音声が選ばれた
+    er.hidden = true;
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
+    blobUrl = URL.createObjectURL(blob);
+    a.src = blobUrl; P.on = k;
+    const at = P.pos[k] || 0;
+    if (at > 5) a.addEventListener('loadedmetadata', function once() { a.removeEventListener('loadedmetadata', once); if (at < (a.duration || 0) - 10) a.currentTime = at; });
+    a.play().catch(playErr);
   }
-  function playErr(e) { if (e && e.name === 'NotAllowedError') return; showErr(); }
+  function playErr(e) { if (e && e.name === 'NotAllowedError') { pel('pl-p').textContent = '▶'; syncBtns(); return; } showErr(); }
   function showErr() {
-    const a = P.a;
-    if (!P.tried && P.url && a.src !== P.url) { P.tried = true; a.src = P.url; a.play().catch(() => {}); return; }   // 飛び先でだめなら元のURLで
     const er = pel('pl-e'); er.hidden = false;
     er.innerHTML = '再生できませんでした。<a href="' + esc(driveView(P.url)) + '" target="_blank" rel="noopener">Driveで開いて聞く</a>（ネットにつながっているかも確かめてください）';
     pel('pl-p').textContent = '▶'; syncBtns();
@@ -310,14 +363,14 @@ body.playing { padding-bottom: 132px; }
   function syncBtns() {   // 「▶ 聞く／再生中」の表示を今の状態に合わせる
     app.querySelectorAll('[data-act=play]').forEach(b => { if (b.textContent !== '▶ 聞きながら読む') b.textContent = (b.dataset.k === P.key && !P.a.paused) ? '再生中' : '▶ 聞く'; });
   }
-  function savePos() { if (P.key && P.a.currentTime > 0) { P.pos[P.key] = Math.floor(P.a.currentTime); save(POS_STORE, P.pos); } }
+  function savePos() { if (P.on && P.a.currentTime > 0) { P.pos[P.on] = Math.floor(P.a.currentTime); save(POS_STORE, P.pos); } }
   (function wirePlayer() {
     const a = P.a, r = pel('pl-r'); let drag = false, last = 0;
     const seek = d => { a.currentTime = Math.max(0, Math.min((a.duration || 0) - 1, a.currentTime + d)); };
-    pel('pl-p').onclick = () => { if (!a.src) return; a.paused ? a.play().catch(playErr) : a.pause(); };
+    pel('pl-p').onclick = () => { if (!a.getAttribute('src')) return; a.paused ? a.play().catch(playErr) : a.pause(); };
     pel('pl-b').onclick = () => seek(-15);
     pel('pl-f').onclick = () => seek(15);
-    pel('pl-x').onclick = () => { a.pause(); savePos(); a.removeAttribute('src'); a.load(); P.key = ''; pel('player').classList.remove('on'); document.body.classList.remove('playing'); render(); };
+    pel('pl-x').onclick = () => { a.pause(); savePos(); a.removeAttribute('src'); a.load(); P.key = ''; P.on = ''; P.tok = (P.tok || 0) + 1; pel('player').classList.remove('on'); document.body.classList.remove('playing'); render(); };
     r.oninput = () => { drag = true; if (a.duration) pel('pl-c').textContent = mmss(a.duration * r.value / 1000); };
     r.onchange = () => { if (a.duration) a.currentTime = a.duration * r.value / 1000; drag = false; };
     a.addEventListener('timeupdate', () => {
@@ -328,7 +381,7 @@ body.playing { padding-bottom: 132px; }
     a.addEventListener('loadedmetadata', () => { pel('pl-d').textContent = mmss(a.duration); pel('pl-e').hidden = true; });
     a.addEventListener('play', () => { pel('pl-p').textContent = '❚❚'; syncBtns(); });
     a.addEventListener('pause', () => { pel('pl-p').textContent = '▶'; savePos(); syncBtns(); });
-    a.addEventListener('ended', () => { if (P.key) { delete P.pos[P.key]; save(POS_STORE, P.pos); } pel('pl-p').textContent = '▶'; });
+    a.addEventListener('ended', () => { if (P.on) { delete P.pos[P.on]; save(POS_STORE, P.pos); } pel('pl-p').textContent = '▶'; });
     a.addEventListener('error', () => { if (a.getAttribute('src')) showErr(); });
     if ('mediaSession' in navigator) {
       try {
@@ -454,7 +507,7 @@ body.playing { padding-bottom: 132px; }
     let h = '<button class="back" data-act="back">← 一覧へ</button>';
     h += stageCard(s, false);
     h += '<div class="card"><div class="ttl" style="font-size:17px">聞く</div>' + (s.audio && s.audio.length ? s.audio.map(a => '<div class="pl"><button class="btn go" data-act="play" data-k="' + esc(a.key || s.key) + '" data-u="' + esc(a.url) + '" data-t="' + esc(a.title) + '">' + (P.key === (a.key || s.key) && !P.a.paused ? '再生中' : '▶ 聞く') + '</button><div class="note">' + esc(a.title) + (a.dur ? '（' + Math.round(a.dur / 60) + '分）' : '') + '</div></div>').join('') +
-      '<div class="note">画面の下の再生バーは、資料を読んでいる間も止まりません。画面を消しても続きます。</div>' +
+      '<div class="note">音声は端末に取り込んでから鳴らします（各科目の最新の段階は、Wi-Fiのときに先に取り込んでおくので、ネットが無くても聞けます）。画面の下の再生バーは、資料を読んでいる間も止まりません。</div>' +
       '<div class="alt">うまく再生できないとき：' + s.audio.map(a => '<a href="' + esc(driveView(a.url)) + '" target="_blank" rel="noopener">' + esc(a.title) + ' をDriveで開く</a>').join('・') + '</div>' : '<div class="note">音声はまだできていません。できると番組とここに出ます。</div>') + '</div>';
     h += '<div class="card"><div class="ttl" style="font-size:17px">資料</div>' + (s.imgUrl ? '<div class="pic"><img src="' + esc(s.imgUrl) + '" alt="" onerror="this.parentNode.style.display=\'none\'">' + (s.credit ? '<div class="cr">' + esc(s.credit) + '</div>' : '') + '</div>' : '') +
       '<div class="row"><button class="btn go" data-go="doc/' + k + '">資料を読む</button>' + (s.pdfUrl ? '<a class="btn" href="' + esc(s.pdfUrl) + '" target="_blank" rel="noopener">PDFを開く</a>' : '') + '</div></div>';
@@ -630,6 +683,7 @@ body.playing { padding-bottom: 132px; }
 
   if (location.hash && !/^#(stage|doc)\//.test(location.hash)) history.replaceState(null, '', location.pathname);
   ensureReview();
+  setTimeout(prefetchLatest, 5000);
   render();
   refresh();
   window.__ad = { state: () => S, data: () => D, current: current, isOpen: isOpen, opensAt: opensAt };   // 動作確認用
