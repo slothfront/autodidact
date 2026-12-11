@@ -287,7 +287,7 @@ body.playing { padding-bottom: 132px; }
   // 2026-12-11 本人「最新の音声だけでもちゃんと再生してほしい、Driveならできた」
   // → <audio> にDriveのURLを直接入れると端末で鳴らなかった。音声ファイルを丸ごと端末（Cache Storage）に取り込み、端末の中から鳴らす。
   //   Driveの drive.usercontent は誰からでも取り込める作り（Access-Control-Allow-Origin: *）。各科目の最新の段階の音声は先に取り込んでおく
-  const AUD = 'audio-v1';
+  const AUD = 'audio-v1', APP_VER = 'ad-v18';
   let blobUrl = '';
   async function audioBlob(url, onProg) {
     const c = window.caches ? await caches.open(AUD) : null;
@@ -295,6 +295,7 @@ body.playing { padding-bottom: 132px; }
     if (hit) return hit.blob();
     const r = await fetch(url, { mode: 'cors', credentials: 'omit' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (/html/i.test(r.headers.get('Content-Type') || '')) throw new Error('Driveが音声でなくページを返した');
     const total = Number(r.headers.get('Content-Length')) || 0;
     let blob;
     if (r.body && r.body.getReader && onProg) {
@@ -302,7 +303,7 @@ body.playing { padding-bottom: 132px; }
       for (;;) { const x = await rd.read(); if (x.done) break; chunks.push(x.value); got += x.value.length; onProg(total ? got / total : 0, got); }
       blob = new Blob(chunks, { type: 'audio/wav' });
     } else blob = new Blob([await r.arrayBuffer()], { type: 'audio/wav' });
-    if (blob.size < 1000) throw new Error('short');
+    if (blob.size < 1000) throw new Error('中身が空（' + blob.size + 'バイト）');
     if (c) { try { await c.put(url, new Response(blob, { headers: { 'Content-Type': 'audio/wav' } })); } catch (e) { /* 端末の空きが無いときは取っておかない */ } }
     return blob;
   }
@@ -345,7 +346,7 @@ body.playing { padding-bottom: 132px; }
     msg('音声を端末に取り込んでいます…');
     let blob;
     try { blob = await audioBlob(directUrl(url), (r, got) => msg('音声を端末に取り込んでいます… ' + (r ? Math.floor(r * 100) + '%' : Math.round(got / 1e6) + 'MB'))); }
-    catch (e) { if (tok === P.tok) showErr(); return; }
+    catch (e) { if (tok === P.tok) showErr('取り込み：' + (e && e.message || e)); return; }
     if (tok !== P.tok) return;   // 待っている間に別の音声が選ばれた
     er.hidden = true;
     if (blobUrl) URL.revokeObjectURL(blobUrl);
@@ -355,10 +356,10 @@ body.playing { padding-bottom: 132px; }
     if (at > 5) a.addEventListener('loadedmetadata', function once() { a.removeEventListener('loadedmetadata', once); if (at < (a.duration || 0) - 10) a.currentTime = at; });
     a.play().catch(playErr);
   }
-  function playErr(e) { if (e && e.name === 'NotAllowedError') { pel('pl-p').textContent = '▶'; syncBtns(); return; } showErr(); }
-  function showErr() {
+  function playErr(e) { if (e && e.name === 'NotAllowedError') { pel('pl-p').textContent = '▶'; syncBtns(); return; } showErr('再生：' + (e && (e.name + ' ' + e.message) || e)); }
+  function showErr(why) {
     const er = pel('pl-e'); er.hidden = false;
-    er.innerHTML = '再生できませんでした。<a href="' + esc(driveView(P.url)) + '" target="_blank" rel="noopener">Driveで開いて聞く</a>（ネットにつながっているかも確かめてください）';
+    er.innerHTML = '再生できませんでした。<a href="' + esc(driveView(P.url)) + '" target="_blank" rel="noopener">Driveで開いて聞く</a>（ネットにつながっているかも確かめてください）<br><small>理由：' + esc(why || '不明') + '・' + APP_VER + '</small>';
     pel('pl-p').textContent = '▶'; syncBtns();
   }
   function syncBtns() {   // 「▶ 聞く／再生中」の表示を今の状態に合わせる
@@ -383,7 +384,7 @@ body.playing { padding-bottom: 132px; }
     a.addEventListener('play', () => { pel('pl-p').textContent = '❚❚'; syncBtns(); });
     a.addEventListener('pause', () => { pel('pl-p').textContent = '▶'; savePos(); syncBtns(); });
     a.addEventListener('ended', () => { if (P.on) { delete P.pos[P.on]; save(POS_STORE, P.pos); } pel('pl-p').textContent = '▶'; });
-    a.addEventListener('error', () => { if (a.getAttribute('src')) showErr(); });
+    a.addEventListener('error', () => { if (a.getAttribute('src')) showErr('音声の読み取り：' + (a.error ? 'code ' + a.error.code + ' ' + (a.error.message || '') : '不明')); });
     if ('mediaSession' in navigator) {
       try {
         navigator.mediaSession.setActionHandler('play', () => a.play());
@@ -562,8 +563,8 @@ body.playing { padding-bottom: 132px; }
     app.innerHTML = h;
   }
   function syncLine() {
-    if (!GAS_URL) return '<div class="sync">見本の表示です（GASのURLが未設定）</div>';
-    return '<div class="sync">' + (sync.loading ? 'Googleから読み込んでいます…（10秒ほど）' : sync.busy ? 'Googleに保存しています…' : sync.err ? 'まだ保存していません（' + (sync.err === 'offline' ? '電波が無い。つながったら送ります' : esc(sync.err)) + '）' : sync.at ? 'Googleに保存しました（' + md(sync.at.toISOString()) + ' ' + hm(sync.at.toISOString()) + '）' : '') + '</div>';
+    if (!GAS_URL) return '<div class="sync">見本の表示です（GASのURLが未設定）・' + APP_VER + '</div>';
+    return '<div class="sync">' + APP_VER + '　' + (sync.loading ? 'Googleから読み込んでいます…（10秒ほど）' : sync.busy ? 'Googleに保存しています…' : sync.err ? 'まだ保存していません（' + (sync.err === 'offline' ? '電波が無い。つながったら送ります' : esc(sync.err)) + '）' : sync.at ? 'Googleに保存しました（' + md(sync.at.toISOString()) + ' ' + hm(sync.at.toISOString()) + '）' : '') + '</div>';
   }
 
   // ---------- 採点・記録 ----------
