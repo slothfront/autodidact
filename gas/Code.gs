@@ -1,4 +1,4 @@
-/** AUTODIDACT の本体 v22（2026-12-07・段階が開いたらタスクカレンダーにテストのタスクを足し、合格で✅＝taskSync_・マニフェストに calendar）／v21（2026-12-07・v20（できしだい開く）を取り消して v19 に戻した＝本人「翌朝3時のままで大丈夫」）／v19（2026-12-07・物理の第1段階を12/10 21:00→今（12/7 12:35）に＝音声ができていたので本人「できてるなら今」）／v18（2026-12-07・次の段階が開く朝の時刻を5時→3時に）／v17（2026-12-07・延ばす先を化学・物理とも次の朝5時に）／v16（2026-12-07・開く時刻に音声ができていなければ1日ずつ延ばす＝ad_delay・確かめ窓口に delay）／v15（2026-12-07・物理を足した＝科目ごとに第1段階の開く時刻（STARTS・物理は12/10 21:00）と計画（plan_P.json）・アプリへは plans と starts も渡す・金曜のまとめに科目ごとの current_by／last_attempt_by／week_attempts_by・読み上げは開く時刻が早い段階から＝化学と物理で1日の回数を分け合う）／v14（2026-12-07・チャットのテストの結果（Drive の chat_C002_YYYYMMDD_HHMM.json）を記録に取り込む＝第2段階からはClaudeが説明させて採点し、合格で次の朝に次の段階が開く。10分おきの読み上げのついでに取り込んでまとめも書き直す）／v13（2026-12-06・読み上げを gemini-3.8-flash-tts へ（2.5のプレビューは12/18に終わる・無料枠の1日10回はモデルごと）＝返ってくるWAVの頭を外してつなぐ・指示文は付けない（3.8は指示文まで読む）・＜間＞の間の長い段落は MAX_CHARS 字までにまとめる・1回にかかった秒を記録／v12 最後の429の中身を消さずに残す（ad_last_429）／v11 読み上げの間を25秒空ける＝1分3回の上限対策・1分の上限なら3分だけ休む／v10 429のときにどの上限か（quotaId）を記録／v9 読み上げは朝ニュースの4:20〜7:00だけ避けて、夜も読む＝夜22:00〜4:20はほかのGASが読まない／v8 読み上げの状態を記録して確かめ窓口に出す／v7 共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
+/** AUTODIDACT の本体 v23（2026-12-22・音声を小分けで渡す action 'audio'＝Googleがブラウザの他サイトからのDriveの音声の読み込みを403で断るため・確かめ窓口に &chk=1）／v22（2026-12-07・段階が開いたらタスクカレンダーにテストのタスクを足し、合格で✅＝taskSync_・マニフェストに calendar）／v21（2026-12-07・v20（できしだい開く）を取り消して v19 に戻した＝本人「翌朝3時のままで大丈夫」）／v19（2026-12-07・物理の第1段階を12/10 21:00→今（12/7 12:35）に＝音声ができていたので本人「できてるなら今」）／v18（2026-12-07・次の段階が開く朝の時刻を5時→3時に）／v17（2026-12-07・延ばす先を化学・物理とも次の朝5時に）／v16（2026-12-07・開く時刻に音声ができていなければ1日ずつ延ばす＝ad_delay・確かめ窓口に delay）／v15（2026-12-07・物理を足した＝科目ごとに第1段階の開く時刻（STARTS・物理は12/10 21:00）と計画（plan_P.json）・アプリへは plans と starts も渡す・金曜のまとめに科目ごとの current_by／last_attempt_by／week_attempts_by・読み上げは開く時刻が早い段階から＝化学と物理で1日の回数を分け合う）／v14（2026-12-07・チャットのテストの結果（Drive の chat_C002_YYYYMMDD_HHMM.json）を記録に取り込む＝第2段階からはClaudeが説明させて採点し、合格で次の朝に次の段階が開く。10分おきの読み上げのついでに取り込んでまとめも書き直す）／v13（2026-12-06・読み上げを gemini-3.8-flash-tts へ（2.5のプレビューは12/18に終わる・無料枠の1日10回はモデルごと）＝返ってくるWAVの頭を外してつなぐ・指示文は付けない（3.8は指示文まで読む）・＜間＞の間の長い段落は MAX_CHARS 字までにまとめる・1回にかかった秒を記録／v12 最後の429の中身を消さずに残す（ad_last_429）／v11 読み上げの間を25秒空ける＝1分3回の上限対策・1分の上限なら3分だけ休む／v10 429のときにどの上限か（quotaId）を記録／v9 読み上げは朝ニュースの4:20〜7:00だけ避けて、夜も読む＝夜22:00〜4:20はほかのGASが読まない／v8 読み上げの状態を記録して確かめ窓口に出す／v7 共有の確かめを6時間覚えて速く／v6 確かめ窓口 ?info=1＝版と開く時刻だけ・中身は出さない／v5 第1段階を12/6 05:00に前倒し／v4 金曜のまとめに last_attempt と未合格の段階の記録／v3 番組のカバー＝cover.jpg／v2 資料の中の絵＝figUrls）。Drive「GASスクリプト/自動更新/AUTODIDACT」の src_*.json として置き、「読み込み役」が読んで動かす。
  *  - アプリの受け口（doPost）：data＝段階のデータ／pull・push＝記録（テストの結果・合格・復習）
  *  - 番組（doGet）＝RSS。**開いた段階の音声だけ**を出す
  *  - 読み上げ（ttsJob・10分おき）：Drive「ポッドキャスト/AUTODIDACT」の 原稿_C001.txt などを Gemini TTS で audio_C001.wav に（作り置き）
@@ -28,7 +28,7 @@ const BLOCKS_PER_RUN = 3;
 const GAP_SEC = 0.6, PAUSE_SEC = 4;
 const TTS_MODEL = 'gemini-3.8-flash-tts';   // スクリプトプロパティ ad_tts_model があればそちら（戻す＝gemini-2.5-flash-preview-tts。12/18まで）
 const MAX_CHARS = 1500;                      // 1回に読ませる字数の上限（＜間＞の区切りの中を段落でまとめる。約4〜5分）。時間切れが出たら半分にする（ad_max_chars）
-const VERSION_TAG = 'v22';
+const VERSION_TAG = 'v23';
 
 // ---------- 入口 ----------
 function setup() {
@@ -63,6 +63,7 @@ function doPost(e) {
     if (req.action === 'data') return out_(data_(req.state || null));
     if (req.action === 'pull') return out_({ ok: true, state: state_() });
     if (req.action === 'push') return out_(push_(req.state || {}));
+    if (req.action === 'audio') return out_(audioPart_(String(req.id || ''), Number(req.from) || 0, AUDIO_PART));
     return out_({ ok: false, error: 'unknown action' });
   } catch (err) {
     console.error(err);
@@ -70,9 +71,44 @@ function doPost(e) {
   }
 }
 
+// 音声を小分けで渡す（v23）。渡すのは開いた段階の音声だけ
+// ブラウザのページから drive.usercontent.google.com を読むと Sec-Fetch-Site: cross-site を見て403になる（curlでは通るので気づきにくい）
+const AUDIO_PART = 4 * 1024 * 1024;
+function openEpisodes_() {
+  const opens = openTimes_(state_(), builtStages_()), now = new Date();
+  return JSON.parse(PropertiesService.getScriptProperties().getProperty('episodes') || '[]').filter(function (ep) { return opens[ep.key] && opens[ep.key] <= now; });
+}
+function audioPart_(id, from, size) {
+  const c = CacheService.getScriptCache(), ck = 'au_' + id;   // 小分けのたびに段階を調べ直さないように、10分覚える
+  var total = Number(c.get(ck)) || 0;
+  if (!total) {
+    const ep = openEpisodes_().filter(function (x) { return x.id === id; })[0];
+    if (!ep) return { ok: false, error: 'no audio' };
+    total = Number(ep.bytes) || DriveApp.getFileById(id).getSize();
+    c.put(ck, String(total), 600);
+  }
+  if (!(from >= 0 && from < total)) return { ok: false, error: 'range' };
+  const to = Math.min(total, from + size) - 1;
+  const res = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?alt=media', {
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), Range: 'bytes=' + from + '-' + to }, muteHttpExceptions: true });
+  const code = res.getResponseCode();
+  if (code !== 206 && code !== 200) return { ok: false, error: 'Drive HTTP ' + code };
+  const bytes = res.getContent();
+  if (bytes.length !== to - from + 1) return { ok: false, error: 'size ' + bytes.length };
+  return { ok: true, total: total, from: from, n: bytes.length, b64: Utilities.base64Encode(bytes) };
+}
+
 // 番組（RSS）：開いた段階の音声だけ
-const VERSION = 'v22';
+const VERSION = 'v23';
 function doGet(e) {
+  if (e && e.parameter && e.parameter.info && e.parameter.chk) {   // 音声の小分けが動くか：大きさと秒だけ（中身は出さない）
+    try {
+      return out_({ ok: true, version: VERSION, chk: openEpisodes_().slice(-1).map(function (ep) {
+        const t = Date.now(), r = audioPart_(ep.id, 0, AUDIO_PART);
+        return { key: ep.key, ok: r.ok, error: r.error || '', total: r.total || 0, n: r.n || 0, b64: (r.b64 || '').length, ms: Date.now() - t };
+      }) });
+    } catch (err) { return out_({ ok: false, version: VERSION, error: String(err).slice(0, 200) }); }
+  }
   if (e && e.parameter && e.parameter.info) {   // 確かめ窓口：版・第1段階の時刻・段階ごとの開く時刻だけ（合言葉なし・中身は出さない）
     try {
       const d = data_(null), pp = PropertiesService.getScriptProperties(), today = Utilities.formatDate(new Date(), TZ, 'yyyyMMdd');

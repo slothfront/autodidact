@@ -286,26 +286,53 @@ body.playing { padding-bottom: 132px; }
   const mmss = t => { t = Math.max(0, Math.floor(t || 0)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), x = ('0' + t % 60).slice(-2); return h ? h + ':' + ('0' + m).slice(-2) + ':' + x : m + ':' + x; };
   // 2026-12-11 本人「最新の音声だけでもちゃんと再生してほしい、Driveならできた」
   // → <audio> にDriveのURLを直接入れると端末で鳴らなかった。音声ファイルを丸ごと端末（Cache Storage）に取り込み、端末の中から鳴らす。
-  //   Driveの drive.usercontent は誰からでも取り込める作り（Access-Control-Allow-Origin: *）。各科目の最新の段階の音声は先に取り込んでおく
-  const AUD = 'audio-v1', APP_VER = 'ad-v18';
+  //   各科目の最新の段階の音声は先に取り込んでおく
+  const AUD = 'audio-v1', APP_VER = 'ad-v19';
   let blobUrl = '';
+  // 2026-12-22 原因が分かった：Googleは、ほかのサイトのページからのDriveの音声の読み込みを403で断る（Failed to fetch）。
+  // → GAS（action 'audio'）から4MBずつ受け取り、端末でつなぐ。Cacheの鍵は今までどおりDriveのURL
+  const PART = 4 * 1024 * 1024, PARTS_AT_ONCE = 3;
+  const inflight = {};   // 先に取り込んでいる途中で ▶ を押しても、二重に取り込まない
+  async function audioPart(id, from) {
+    let err;
+    for (let i = 0; i < 3; i++) {
+      if (i) await new Promise(ok => setTimeout(ok, 1500 * i));
+      try {
+        const r = await api('audio', { id: id, from: from });
+        if (!r.ok) throw new Error('GAS：' + (r.error || '不明'));
+        const s = atob(r.b64), u = new Uint8Array(s.length);
+        for (let j = 0; j < s.length; j++) u[j] = s.charCodeAt(j);
+        if (u.length !== r.n) throw new Error('小分けの大きさが違う');
+        return { total: r.total, bytes: u };
+      } catch (e) { err = e; }
+    }
+    throw err;
+  }
+  async function download(url, prog) {
+    const id = fileId(url), first = await audioPart(id, 0), total = first.total;
+    const n = Math.ceil(total / PART), parts = [first.bytes];
+    let got = first.bytes.length, next = 1;
+    prog(got / total, got);
+    const work = async () => { while (next < n) { const i = next++; const x = await audioPart(id, i * PART); parts[i] = x.bytes; got += x.bytes.length; prog(got / total, got); } };
+    await Promise.all(Array.from({ length: PARTS_AT_ONCE }, work));
+    const blob = new Blob(parts, { type: 'audio/wav' });
+    if (blob.size !== total) throw new Error('大きさが違う（' + blob.size + '／' + total + '）');
+    return blob;
+  }
   async function audioBlob(url, onProg) {
     const c = window.caches ? await caches.open(AUD) : null;
     const hit = c && await c.match(url);
     if (hit) return hit.blob();
-    const r = await fetch(url, { mode: 'cors', credentials: 'omit' });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    if (/html/i.test(r.headers.get('Content-Type') || '')) throw new Error('Driveが音声でなくページを返した');
-    const total = Number(r.headers.get('Content-Length')) || 0;
-    let blob;
-    if (r.body && r.body.getReader && onProg) {
-      const rd = r.body.getReader(), chunks = []; let got = 0;
-      for (;;) { const x = await rd.read(); if (x.done) break; chunks.push(x.value); got += x.value.length; onProg(total ? got / total : 0, got); }
-      blob = new Blob(chunks, { type: 'audio/wav' });
-    } else blob = new Blob([await r.arrayBuffer()], { type: 'audio/wav' });
-    if (blob.size < 1000) throw new Error('中身が空（' + blob.size + 'バイト）');
-    if (c) { try { await c.put(url, new Response(blob, { headers: { 'Content-Type': 'audio/wav' } })); } catch (e) { /* 端末の空きが無いときは取っておかない */ } }
-    return blob;
+    let f = inflight[url];
+    if (!f) {
+      f = inflight[url] = { on: [], last: null };
+      f.p = download(url, (r, got) => { f.last = [r, got]; f.on.forEach(fn => fn(r, got)); }).then(async blob => {
+        if (c) { try { await c.put(url, new Response(blob, { headers: { 'Content-Type': 'audio/wav' } })); } catch (e) { /* 端末の空きが無いときは取っておかない */ } }
+        return blob;
+      }).finally(() => { delete inflight[url]; });
+    }
+    if (onProg) { f.on.push(onProg); if (f.last) onProg(f.last[0], f.last[1]); }
+    return f.p;
   }
   const KEEP_PER_SUBJ = 2;   // 2026-12-11 本人「それぞれ2つ残そう端末に」＝各科目の新しい音声を2つ
   function latestAudio() {   // 各科目の、開いている段階の音声を新しい順に KEEP_PER_SUBJ 個（同じ段階なら補足が新しい）
