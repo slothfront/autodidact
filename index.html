@@ -287,7 +287,7 @@ body.playing { padding-bottom: 132px; }
   // 2026-12-11 本人「最新の音声だけでもちゃんと再生してほしい、Driveならできた」
   // → <audio> にDriveのURLを直接入れると端末で鳴らなかった。音声ファイルを丸ごと端末（Cache Storage）に取り込み、端末の中から鳴らす。
   //   各科目の最新の段階の音声は先に取り込んでおく
-  const AUD = 'audio-v1', APP_VER = 'ad-v19';
+  const AUD = 'audio-v1', APP_VER = 'ad-v20';
   let blobUrl = '';
   // 2026-12-22 原因が分かった：Googleは、ほかのサイトのページからのDriveの音声の読み込みを403で断る（Failed to fetch）。
   // → GAS（action 'audio'）から4MBずつ受け取り、端末でつなぐ。Cacheの鍵は今までどおりDriveのURL
@@ -499,8 +499,7 @@ body.playing { padding-bottom: 132px; }
     } else h += stageCard(s, true);
     const nx = cur && stage(nextKey(cur));
     if (cur && S.passed[cur] && !nx) h += '<div class="card"><div class="ttl">次の段階は準備中です</div><div class="note">毎週金曜の夜に作り足します。届いたら次の朝に開きます。</div></div>';
-    const due = dueReview().length;
-    if (due) h += '<div class="card"><div class="ttl">復習 ' + due + '問</div><div class="note">合格した段階の問題を、日をおいて出し直します。</div><div class="row"><button class="btn go" data-act="review">復習を始める</button></div></div>';
+    // 復習はここに出さない（2026-12-23 本人 R1）：合格した段階の4択と語彙は、翌日から LEARN FOREVER に出る。復習の記録（S.review）は消さずに残す
     h += syncLine();
     app.innerHTML = h;
   }
