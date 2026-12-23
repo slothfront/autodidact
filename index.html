@@ -158,23 +158,17 @@ body.playing { padding-bottom: 132px; }
   const ymd = d => jst(d).toISOString().slice(0, 10);
   const md = iso => { const d = jst(new Date(iso)); return (d.getUTCMonth() + 1) + '月' + d.getUTCDate() + '日'; };
   const hm = iso => { const d = jst(new Date(iso)); return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
-  function nextMorning(t) {
-    const d = jst(t);
-    let m = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), D.openHour || 3) - 9 * 3600000;
-    if (m <= t.getTime()) m += 86400000;
-    return new Date(m);
-  }
   const keyOf = (field, n) => field + String(n).padStart(3, '0');
   const prevKey = k => k.charAt(0) + String(Number(k.slice(1)) - 1).padStart(3, '0');
   const nextKey = k => k.charAt(0) + String(Number(k.slice(1)) + 1).padStart(3, '0');
 
-  // 開く時刻（GASと同じ決まり）：第1段階＝START・合格した次の朝に次・データが無ければまだ開かない
+  // 開く時刻（GASと同じ決まり）：第1段階＝START・合格したらすぐ次（v24・2026-12-23）・データが無ければまだ開かない
   function opensAt(k) {
     const s = stage(k);
     if (!s) return null;
     if (Number(k.slice(1)) === 1) return new Date((D.starts && D.starts[k.charAt(0)]) || D.start);
     const p = S.passed[prevKey(k)];
-    if (p) { const t = nextMorning(new Date(p)); return s.opensAt && new Date(s.opensAt) > t ? new Date(s.opensAt) : t; }
+    if (p) { const t = new Date(p); return s.opensAt && new Date(s.opensAt) > t ? new Date(s.opensAt) : t; }
     return s.opensAt ? new Date(s.opensAt) : null;
   }
   const isOpen = k => { const t = opensAt(k); return !!t && t <= new Date(); };
@@ -287,7 +281,7 @@ body.playing { padding-bottom: 132px; }
   // 2026-12-11 本人「最新の音声だけでもちゃんと再生してほしい、Driveならできた」
   // → <audio> にDriveのURLを直接入れると端末で鳴らなかった。音声ファイルを丸ごと端末（Cache Storage）に取り込み、端末の中から鳴らす。
   //   各科目の最新の段階の音声は先に取り込んでおく
-  const AUD = 'audio-v1', APP_VER = 'ad-v20';
+  const AUD = 'audio-v1', APP_VER = 'ad-v21';
   let blobUrl = '';
   // 2026-12-22 原因が分かった：Googleは、ほかのサイトのページからのDriveの音声の読み込みを403で断る（Failed to fetch）。
   // → GAS（action 'audio'）から4MBずつ受け取り、端末でつなぐ。Cacheの鍵は今までどおりDriveのURL
@@ -495,10 +489,10 @@ body.playing { padding-bottom: 132px; }
     else if (!isOpen(cur)) {
       const t = opensAt(cur);
       h += '<div class="card"><div class="no">' + s.n + '</div><div class="ttl">' + esc(s.title) + '</div><div class="sec">' + esc(srcLine(s)) + '</div>' +
-        '<div class="note">' + (t ? md(t.toISOString()) + ' ' + hm(t.toISOString()) + ' に開きます。' : '前の段階に合格すると、次の朝に開きます。') + '</div></div>';
+        '<div class="note">' + (t ? md(t.toISOString()) + ' ' + hm(t.toISOString()) + ' に開きます。' : '前の段階に合格すると、すぐに開きます。') + '</div></div>';
     } else h += stageCard(s, true);
     const nx = cur && stage(nextKey(cur));
-    if (cur && S.passed[cur] && !nx) h += '<div class="card"><div class="ttl">次の段階は準備中です</div><div class="note">毎週金曜の夜に作り足します。届いたら次の朝に開きます。</div></div>';
+    if (cur && S.passed[cur] && !nx) h += '<div class="card"><div class="ttl">次の段階は準備中です</div><div class="note">毎週金曜の夜に作り足します。届いたらすぐに開きます。</div></div>';
     // 復習はここに出さない（2026-12-23 本人 R1）：合格した段階の4択と語彙は、翌日から LEARN FOREVER に出る。復習の記録（S.review）は消さずに残す
     h += syncLine();
     app.innerHTML = h;
@@ -511,22 +505,22 @@ body.playing { padding-bottom: 132px; }
     if (isChat(s.key)) h += chatBlock(s, passed, can);
     else {
       h += '<div class="row"><button class="btn go" data-act="test" data-k="' + s.key + '"' + (can ? '' : ' disabled') + '>' + (passed ? 'もう一度テストを受ける（10問）' : '確認テストを受ける（10問）') + '</button></div>';
-      if (passed) h += '<div class="note">合格しました（' + md(passed) + '）。' + (stage(nextKey(s.key)) ? '次の段階は ' + md(nextMorning(new Date(passed)).toISOString()) + ' の朝に開きます。' : '') + '</div>';
+      if (passed) h += '<div class="note">合格しました（' + md(passed) + '）。' + (stage(nextKey(s.key)) ? '次の段階が開いています。' : '') + '</div>';
       else if (!can) h += '<div class="note">今日はもう受けました。明日、別の10問で受け直せます。間違えたところを資料で確かめておきましょう。</div>';
-      else h += '<div class="note">' + PASS + '問以上で合格。合格した次の朝に、次の段階が開きます。</div>';
+      else h += '<div class="note">' + PASS + '問以上で合格。合格すると、すぐに次の段階が開きます。</div>';
     }
     if (att.length) h += '<div class="hist">これまで：' + att.map(a => md(a.t) + ' ' + (a.chat ? (a.pass ? '合格' : '不合格') + '（チャット）' : a.score + '点')).join('、') + '</div>';
     return h + '</div>';
   }
   function chatBlock(s, passed, can) {   // 第2段階から：テストはチャットで
     let h = '';
-    if (passed) h += '<div class="note">合格しました（' + md(passed) + '）。' + (stage(nextKey(s.key)) ? '次の段階は ' + md(nextMorning(new Date(passed)).toISOString()) + ' の朝に開きます。' : '') + '</div>';
+    if (passed) h += '<div class="note">合格しました（' + md(passed) + '）。' + (stage(nextKey(s.key)) ? '次の段階が開いています。' : '') + '</div>';
     else if (!can) h += '<div class="note">今日はもう受けました。明日もう一度受けられます。言えなかったところを資料で確かめておきましょう。</div>';
     else h += '<div class="ttl" style="font-size:17px;margin-top:10px">テストはClaudeとのチャットで</div>' +
       '<div class="note">要点ごとに、自分の言葉で説明します（計算の段階は答えと考え方も）。資料を閉じてから、Claudeでsub-brainを開き、こう話しかけてください。</div>' +
       '<div class="phrase">' + esc(chatPhrase(s)) + '</div>' +
       '<div class="row"><button class="btn go" data-act="copy" data-t="' + esc(chatPhrase(s)) + '">この言い方をコピー</button></div>' +
-      '<div class="note">合格すると、次の朝' + (D.openHour || 3) + '時に次の段階が開きます。記録は10分ほどでここに届きます（上から下へ引っぱると読み込み直します）。</div>';
+      '<div class="note">合格すると、すぐに次の段階が開き、続けてテストも受けられます。上から下へ引っぱると、ここに届きます。音声がまだのときは、できしだい出ます。</div>';
     h += '<div class="row"><button class="btn" data-act="practice" data-k="' + s.key + '">練習問題（10問・記録に残らない）</button></div>';
     return h;
   }
@@ -578,7 +572,7 @@ body.playing { padding-bottom: 132px; }
     const r = test.result, s = stage(test.key), ok = r.score >= PASS;
     let h = '<div class="card"><div class="note">第' + s.n + '段階 ' + esc(s.title) + '</div><div class="score' + (ok ? ' pass' : '') + '">' + r.score + '<small> / ' + test.qs.length + '</small></div>' +
       '<div class="ttl">' + (ok ? '合格です' : 'まだ合格ではありません') + '</div><div class="note">' +
-      (ok ? (stage(nextKey(test.key)) ? '次の段階は ' + md(nextMorning(new Date(r.t)).toISOString()) + ' の朝' + (D.openHour || 3) + '時に開きます。' : '次の段階は金曜の夜に作り足します。届いた次の朝に開きます。')
+      (ok ? (stage(nextKey(test.key)) ? '次の段階が開きました。' : '次の段階は金曜の夜に作り足します。届いたらすぐに開きます。')
           : PASS + '問以上で合格です。間違えたところを資料で確かめて、明日、別の10問で受け直してください。金曜の夜までに合格していなければ、間違え方に合わせた補足の回を作ります。') + '</div>' +
       '<div class="row"><button class="btn go" data-act="home">一覧へ戻る</button>' + (ok ? '' : '<button class="btn" data-go="doc/' + s.key + '">資料を読む</button>') + '</div></div>';
     h += '<div class="card">' + test.qs.map((q, i) => {
